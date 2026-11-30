@@ -478,6 +478,13 @@ const tetra: SimMenu = {
       start: 0,
     },
     {
+      id: "last-call",
+      name: "Last call",
+      explain: "line 1 of the T mode screen.",
+      values: onOff("shows the last call heard and how long ago, like Transit Control 25s ago.", "stays empty. short messages still show there."),
+      start: 0,
+    },
+    {
       id: "save-calls",
       name: "Save calls",
       explain:
@@ -570,6 +577,7 @@ export const topMenu: SimMenu = {
   title: "Menu",
   explain: "the main menu. {green} on the main screen opens it, {red} goes back.",
   entries: [
+    { id: "settings", name: "Settings", explain: settings.explain, menu: settings },
     {
       id: "banks",
       name: "Banks",
@@ -609,7 +617,6 @@ export const topMenu: SimMenu = {
         "the last 20 short messages (SDS) heard in T mode, text and status, newest first: who sent it, how long ago and the start of the text. {green} shows one in full, with who it was to and how many times it came.",
       page: { image: "/projects/c62-manual/tetra-17b-messages.png", alt: "messages: three, with senders, ages and text" },
     },
-    { id: "settings", name: "Settings", explain: settings.explain, menu: settings },
     {
       id: "info",
       name: "Info",

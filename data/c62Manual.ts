@@ -51,7 +51,8 @@ export const manual: ManualSection[] = [
             ["{red} top right", "esc", "back one page, or cancel a change"],
             ["{up} {down} round key", "up / down", "move the selection, or change the value being edited"],
             ["{side} below the PTT", "side key", "held with a number: a shortcut"],
-            ["{knob}", "power / volume", "wait 5 s after changing a setting before turning off"],
+            ["{knob}", "power / volume", "wait 5 s after changing a setting before turning off. the volume is set in hardware, so the screen has no volume bar"],
+            ["P1", "torch", "turns the white light on top on and off, on any screen, even with the display asleep"],
           ],
         },
       },
@@ -60,7 +61,9 @@ export const manual: ManualSection[] = [
         title: "changing a value",
         paragraphs: [
           "on every settings page: pick the line with {up} / {down}, press {green}, then {up} / {down} change it. {green} or {red} finishes. text like the callsign is typed on the number keys, like an old phone.",
-          "on the main screen, {red} switches between VFO mode (a frequency) and memory mode (your channel list), and side key + {5} (or holding {5}) cycles FM, M17 and T (TETRA). a channel starts its own mode by itself.",
+          "in FM, {red} on the main screen switches between VFO mode (a frequency) and memory mode (your channel list), FM channels only. in T mode {red} searches for the best signal, and holding {red} switches between the TETRA VFO and the TETRA channels. each mode keeps its own VFO, so {red} never lands you in the other mode's channels. side key + {5} (or holding {5}) cycles FM, M17 and T (TETRA).",
+          "typing a frequency in VFO mode happens right on the main screen: the big frequency turns into dashes and fills in as you press numbers. after the 7th digit it tunes there; {green} tunes early, {red} cancels. there's no separate transmit frequency to type: a repeater shift the VFO had is kept.",
+          "at power on the screen says C62 TETRA and the radio plays the four rising notes of a MOTOTRBO radio.",
         ],
       },
     ],
@@ -73,7 +76,8 @@ export const manual: ManualSection[] = [
         id: "fm-screen",
         title: "FM",
         screens: [
-          shot("fm-1-idle", "FM in VFO mode, 146.52000 large, 25k and 5W on line 1", "VFO, idle"),
+          shot("fm-1-idle", "FM in VFO mode, 146.520 large with 00 small, 25k and 5W on line 1", "VFO, idle"),
+          shot("fm-1c-typing", "typing a frequency: 462.6 in amber, then dashes", "typing a frequency"),
           shot("fm-2-receiving", "FM receiving, the frequency in green with Receiving S9 below", "receiving"),
           shot("fm-3-repeater-memory", "a repeater channel with TSQ 67.0 and a +5.0M shift", "a repeater channel"),
           shot("fm-4-transmitting", "transmitting, the channel in red with the MIC bar", "transmitting"),
@@ -84,13 +88,26 @@ export const manual: ManualSection[] = [
         ],
         paragraphs: [
           "line 1 shows what's in effect: width, tones (TSQ when both ways use one tone), the repeater shift in amber and the power, or RX only. the channel or frequency turns green when the squelch opens and red when transmitting.",
-          "the meter is VOL, SIG with an amber tick where the squelch opens, and SQL, which becomes MIC while transmitting. FM channels can carry their tones, width and repeater shift in the [channel list](/projects/c62/channels) with FM_CHANNEL.",
+          "in VFO mode the frequency shows like on a motorola: 462.662 big, the last two digits small.",
+          "the meter is SIG with an amber tick where the squelch opens, and SQL, which becomes MIC while transmitting. FM channels can carry their tones, width and repeater shift in the [channel list](/projects/c62/channels) with FM_CHANNEL.",
           "fast copy: hold {*} and key another radio right next to the C62. it reads the frequency, then the CTCSS tone or DCS code, and {green} copies them into the VFO, like the quansheng UV-K5 does. it only hears a radio a metre or so away.",
           "scan: hold {0}. in memory mode it goes through the FM channels, in VFO mode it steps through the band, about 10 a second, and stops where the squelch opens (so set the squelch above off). {up} / {down} turn it around, any other key stops it there. what it does after a signal is the scan resume setting.",
           "spectrum view: side key + {0} shows the signal strength across a band, like the UV-K5 spectrum mod. {up} / {down} move it, {*} / {#} zoom from 200 kHz to 20 MHz wide, {green} tunes the VFO to the strongest signal. nothing is heard while it's open.",
           "instant replay: the radio keeps the last 30 s received, FM and TETRA, as separate transmissions. P2 plays the last one again, P2 while it plays goes back one more, holding P2 stops. anything new coming in cuts it off.",
           "DTMF: while transmitting in FM, hold {0} to {9}, {*} or {#} to send its DTMF tones, for repeater control or EchoLink and IRLP nodes. the keys sent show on the screen.",
           "FM radio: Menu › FM radio plays broadcast FM (87.5 to 108 MHz) on the C62's second receiver chip. {up} / {down} tune, held they seek; type a frequency on the numbers (9 8 1 for 98.1), hold a number to save the station there, {*} / {#} go through the saved ones. your FM channel keeps listening: when someone talks there the music goes quiet and you hear them, and PTT transmits as usual.",
+        ],
+      },
+      {
+        id: "m17-screen",
+        title: "M17",
+        screens: [
+          shot("m17-1-idle", "M17 in VFO mode: M17, CAN 0, to ALL and 5W on line 1, 433.475 large", "VFO, idle"),
+          shot("m17-2-call", "receiving an M17 call: VA3XYZ large in green, to ALL M17-CAN C below", "receiving a call"),
+        ],
+        paragraphs: [
+          "laid out like FM. line 1 shows the mode, the CAN, who you're calling (blue) and the power. the frequency or channel is big; while a call comes in the caller's callsign takes its place in green, with who it's to and the reflector below, or the text they send scrolling. it turns red while you transmit.",
+          "{#} edits who you call: type the callsign, {green} sets it, {red} cancels. the meter is SIG, and MIC while transmitting.",
         ],
       },
     ],
@@ -264,7 +281,7 @@ export const manual: ManualSection[] = [
       {
         id: "tetra",
         title: "TETRA",
-        screens: [shot("menu-08b-tetra", "TETRA settings, all six on", "settings > TETRA")],
+        screens: [shot("menu-08b-tetra", "the first six TETRA settings, all on", "settings > TETRA")],
         table: {
           columns: ["setting", "on (default)", "off"],
           rows: [
@@ -273,6 +290,7 @@ export const manual: ManualSection[] = [
             ["cell tracking", "moves to a stronger cell when the signal gets weak, searches when it's lost", "stays on the channel you picked. holding {0} still searches once"],
             ["alarm beep", "an alarm talkgroup call turns the screen red and beeps three times", "red screen only"],
             ["keep filter", "starts with the talkgroup filter you last picked", "starts at TG All"],
+            ["last call", "line 1 shows the last call heard and how long ago, like Transit Control 25s ago", "line 1 stays empty. short messages still show there, and holding {*} still shows the signal figures"],
             ["save calls (off at first)", "which calls are kept, to play in Menu › Saved calls: all, marked (talkgroups with TF_SAVE in the channel list) or filter (what the talkgroup filter lets through). alarm calls always", "nothing is kept; P2 still replays the last 30 s"],
             ["freq. correct", "tunes itself so the signal decodes best: the C62 decodes best about 1.6 kHz off the channel frequency, plus its crystal error. found within about 20 s and kept across channel changes. remembered at power off, so the radio starts corrected even on a weak signal. if a strong signal stops decoding for 8 s, it goes back to the remembered correction, then to none", "tunes exactly to the channel frequency"],
           ],
@@ -336,6 +354,7 @@ export const manual: ManualSection[] = [
             ["{#}", "next talkgroup filter", "hold the current call's talkgroup"],
             ["{*}", "previous talkgroup filter", "switch line 1 between the last call and signal figures"],
             ["{0}", "recent calls", "search for the best signal"],
+            ["{red}", "search for the best signal", "switch between the TETRA VFO and the TETRA channels"],
             ["P2", "instant replay of the last call heard; again: the one before", "stop the replay"],
           ],
         },

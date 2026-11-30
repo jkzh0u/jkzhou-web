@@ -422,6 +422,7 @@ function Screen({
   fontFamily: string;
 }) {
   const text = { fontFamily, fontSize: 12.5 };
+  const listTops = useRef<Record<string, number>>({});
 
   let body: React.ReactNode;
   if (mode === "main") {
@@ -503,7 +504,12 @@ function Screen({
       </>
     );
   } else if (level) {
-    const first = Math.max(0, Math.min(level.sel - (ROWS - 1), level.menu.entries.length - ROWS));
+    // like the radio: the list only scrolls when the selection would leave the screen
+    let first = listTops.current[level.path] ?? 0;
+    if (level.sel < first) first = level.sel;
+    if (level.sel >= first + ROWS) first = level.sel - ROWS + 1;
+    first = Math.max(0, Math.min(first, level.menu.entries.length - ROWS));
+    listTops.current[level.path] = first;
     const visible = level.menu.entries.slice(first, first + ROWS);
     body = (
       <>
