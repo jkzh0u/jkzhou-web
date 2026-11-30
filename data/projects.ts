@@ -46,7 +46,7 @@ export type RadioSite = {
 
 export const projects: Project[] = [
   {
-    name: "C62 TETRA project - WIP",
+    name: "C62 TETRA project",
     description:
       "firmware that turns the Retevis C62 handheld into a TETRA receiver that follows calls and roams between cells on its own.",
     slug: "c62",
