@@ -47,7 +47,7 @@ export const flashing: FlashStep[] = [
       {
         type: "list",
         items: [
-          "a USB programming cable with a 2-pin Kenwood plug, the kind sold for Baofeng and Retevis radios.",
+          "a USB programming cable with a 2-pin Kenwood plug.",
           "the firmware files. build them with docker (see the [project page](/projects/c62)). they end up in `OpenRTX/build_c62/zephyr/`.",
           "your channel list, `channels.bin`. the firmware has no channels in it, so this is part of the install, not an extra: see [channel lists](/projects/c62/channels) for how to make one.",
           "cskburn, the flashing tool for the radio's chip. step 1 installs it.",
