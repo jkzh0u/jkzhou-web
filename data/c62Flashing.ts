@@ -33,6 +33,7 @@ export type FlashStep = {
 
 const RELEASES = "https://github.com/LISTENAI/cskburn/releases";
 const FIRST_FLASH = "https://github.com/jkzh0u/OpenRTX/blob/c62/channels/scripts/c62/FIRST_FLASH.md";
+const FIRMWARE = "https://github.com/jkzh0u/OpenRTX/releases/latest";
 
 export const flashingIntro =
   "step by step, for macOS, Linux and Windows. it takes about 15 minutes the first time.";
@@ -48,7 +49,7 @@ export const flashing: FlashStep[] = [
         type: "list",
         items: [
           "a USB programming cable with a 2-pin Kenwood plug.",
-          "the firmware files. build them with docker (see the [project page](/projects/c62)). they end up in `OpenRTX/build_c62/zephyr/`.",
+          `the firmware files. download them from the [releases](${FIRMWARE}): \`zephyr.bin\`, \`dsp_firmware.bin\`, and a ready-made channel list for the TTC or the example. or build them yourself with docker (see the [project page](/projects/c62)); they end up in \`OpenRTX/build_c62/zephyr/\`.`,
           "your channel list, `channels.bin`. the firmware has no channels in it, so this is part of the install, not an extra: see [channel lists](/projects/c62/channels) for how to make one.",
           "cskburn, the flashing tool for the radio's chip. step 1 installs it.",
           "about 5 MB of space for the backup, and somewhere to keep a copy of it other than your computer.",
@@ -59,7 +60,7 @@ export const flashing: FlashStep[] = [
         columns: ["file", "what it is", "flash at"],
         rows: [
           ["`zephyr.bin`", "the firmware", "`0x000000`"],
-          ["`dsp_firmware.bin`", "the DSP core's firmware, downloaded by the build", "`0x100000`"],
+          ["`dsp_firmware.bin`", "the DSP core's firmware, in the release (or downloaded by the build)", "`0x100000`"],
           ["`channels.bin`", "your [channel list](/projects/c62/channels): memory channels, and names for TETRA talkgroups", "`0x2c0000`"],
         ],
       },
