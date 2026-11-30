@@ -607,8 +607,8 @@ export const topMenu: SimMenu = {
       id: "saved-calls",
       name: "Saved calls",
       explain:
-        "the TETRA calls kept on the radio, newest first: talkgroup and length, then date, time and who talked. {green} plays one, {green} held twice deletes it. it fills with Settings › TETRA › Save calls on.",
-      page: { image: "/projects/c62-manual/tetra-16b-saved.png", alt: "saved calls: Transit Control and Davisville Yard, with dates and lengths" },
+        "the calls list, the same as {0} in T mode: calls heard since power on and the ones kept on the radio, newest first, a saved one with its length in green. {green} shows a call in detail, where a saved one plays. calls are kept with Settings › TETRA › Save calls on.",
+      page: { image: "/projects/c62-manual/tetra-8-recent.png", alt: "the calls list: recent and saved calls, the saved one with its length in green" },
     },
     {
       id: "messages",

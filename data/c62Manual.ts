@@ -61,7 +61,9 @@ export const manual: ManualSection[] = [
         title: "changing a value",
         paragraphs: [
           "on every settings page: pick the line with {up} / {down}, press {green}, then {up} / {down} change it. {green} or {red} finishes. text like the callsign is typed on the number keys, like an old phone.",
-          "in FM, {red} on the main screen switches between VFO mode (a frequency) and memory mode (your channel list), FM channels only. in T mode {red} searches for the best signal, and holding {red} switches between the TETRA VFO and the TETRA channels. each mode keeps its own VFO, so {red} never lands you in the other mode's channels. side key + {5} (or holding {5}) cycles FM, M17 and T (TETRA).",
+          "in FM, {red} on the main screen switches between VFO mode (a frequency) and memory mode (your channel list), FM channels only. in T mode {red} searches for the best signal, and holding {red} switches between the TETRA VFO and the TETRA channels. each mode keeps its own VFO, so {red} never lands you in the other mode's channels. side key + {5} (or holding {5}) cycles FM, M17 and T (TETRA), and takes you to that mode's last channel or frequency, not the one you're on.",
+          "number keys in VFO mode act when you let go, so holding one does only its shortcut (holding {5} changes mode without typing anything).",
+          "in T mode the radio remembers the cell it was last locked to: switched off on a ride, it comes back on the last station's cell. the keypad is lit while the screen is.",
           "typing a frequency in VFO mode happens right on the main screen: the big frequency turns into dashes and fills in as you press numbers. after the 7th digit it tunes there; {green} tunes early, {red} cancels. there's no separate transmit frequency to type: a repeater shift the VFO had is kept.",
           "at power on the screen says C62 TETRA and the radio plays the four rising notes of a MOTOTRBO radio.",
         ],
@@ -182,11 +184,15 @@ export const manual: ManualSection[] = [
       },
       {
         id: "saved-calls",
-        title: "saved calls",
-        screens: [shot("tetra-16b-saved", "saved calls: Transit Control and Davisville Yard with dates and lengths", "saved calls")],
+        title: "calls",
+        screens: [
+          shot("tetra-8-recent", "the calls list: recent and saved calls, the saved one with its length in green", "the calls list"),
+          shot("tetra-8c-saved-detail", "a saved call in detail: Transit Control, 6053, 5 min ago, Saved 0:45", "a saved call in detail"),
+        ],
         paragraphs: [
           "with Settings › TETRA › save calls on, every TETRA call heard with speech is kept on the radio: the talkgroup, who talked, when (\"5 min ago\" for today's, else the date and time from the network's clock), and the speech itself, still coded as it came off the air (about 38 kB a minute), so it plays back sounding exactly as it did live.",
-          "{up} / {down} pick one, {green} plays it, {green} on the one playing stops it, holding {green} twice deletes it, {red} goes back. a call coming in stops the playback. about 13 minutes of calls fit, up to 3 minutes each; when it's full the oldest make room. they stay through power off.",
+          "{0} in T mode (or Menu › Saved calls) opens one list of the calls heard since power on and the calls saved, newest first: the talkgroup, a saved call's length in green, then when and who talked. {green} shows a call in detail: who talked, how often and when, and whether it's saved. there {green} plays a saved call (again: stops), {#} holds its talkgroup, holding {green} twice deletes the recording, {red} goes back.",
+          "while a saved call or the instant replay plays, a call coming in is still decoded, logged and shown, just not heard until it ends; an alarm call is heard at once. about 13 minutes of calls fit, up to 3 minutes each; when it's full the oldest make room. they stay through power off.",
         ],
       },
     ],
@@ -353,7 +359,7 @@ export const manual: ManualSection[] = [
           rows: [
             ["{#}", "next talkgroup filter", "hold the current call's talkgroup"],
             ["{*}", "previous talkgroup filter", "switch line 1 between the last call and signal figures"],
-            ["{0}", "recent calls", "search for the best signal"],
+            ["{0}", "the calls list, heard and saved", "search for the best signal"],
             ["{red}", "search for the best signal", "switch between the TETRA VFO and the TETRA channels"],
             ["P2", "instant replay of the last call heard; again: the one before", "stop the replay"],
           ],
@@ -393,7 +399,7 @@ export const manual: ManualSection[] = [
             ["talkgroup filter", "yes, with keep filter on"],
             ["held talkgroup", "no"],
             ["memory mode and channel number", "no"],
-            ["recent calls and the log", "no. send the log with side key + {0} first"],
+            ["calls heard and the log", "no (saved calls are). send the log with side key + {0} first"],
             ["saved calls", "yes, about 13 minutes of them, the oldest making room"],
             ["channel list", "always: it's flashed separately and the radio never writes to it"],
           ],
