@@ -81,6 +81,70 @@ export const flashing: FlashStep[] = [
     ],
   },
   {
+    id: "build",
+    title: "build your own firmware",
+    blocks: [
+      {
+        type: "p",
+        text: "skip this if you're using the [ready-made files](" + FIRMWARE + "). to build it yourself you need [docker](https://www.docker.com), git and python 3. the image holds the whole toolchain (the Zephyr SDK, west, cmake and ninja), and your source stays on your disk. on Windows, use a WSL2 shell with the folder inside WSL.",
+      },
+      {
+        type: "p",
+        text: "making the image takes 5 to 10 minutes and about 2 GB, and the first firmware build downloads the Zephyr fork. after that, the same docker command only rebuilds what changed.",
+      },
+      {
+        type: "code",
+        code: `mkdir c62-ws && cd c62-ws
+git clone -b c62/channels https://github.com/jkzh0u/OpenRTX.git
+
+# build the toolchain image, once
+docker build -t openrtx-c62 OpenRTX/scripts/c62
+
+# build the firmware
+docker run --rm -it --user "$(id -u):$(id -g)" \\
+    -v "$PWD":/work openrtx-c62`,
+      },
+      {
+        type: "p",
+        text: "the files end up in `OpenRTX/build_c62/zephyr/`: `zephyr.bin` and `dsp_firmware.bin`, which flash as in step 5.",
+      },
+      { type: "heading", text: "with your channel list" },
+      {
+        type: "p",
+        text: "copy `scripts/c62/channels/example.h`, fill in your channels and talkgroups, and build it with `chlist.py`. `--show` prints what an image holds. see [channel lists](/projects/c62/channels) for the format.",
+      },
+      {
+        type: "code",
+        code: `cp OpenRTX/scripts/c62/channels/example.h my_channels.h
+python3 OpenRTX/scripts/chlist.py my_channels.h -o channels.bin
+python3 OpenRTX/scripts/chlist.py --show channels.bin`,
+      },
+      {
+        type: "p",
+        text: "or let the firmware build do it: the `-DC62_CHANNELS` option writes `channels.bin` next to the firmware. this is how I build the TTC one.",
+      },
+      {
+        type: "code",
+        code: `docker run --rm -it --user "$(id -u):$(id -g)" \\
+    -v "$PWD":/work openrtx-c62 \\
+    c62-build -DC62_CHANNELS=scripts/c62/channels/ttc_tetra.h`,
+      },
+      { type: "heading", text: "build options" },
+      {
+        type: "list",
+        items: [
+          "`-DC62_TETRA_FOLLOW=OFF` and `-DC62_TETRA_ROAM=OFF` build without call following and cell tracking.",
+          "`-DC62_TETRA_SPEECH=OFF` builds without speech.",
+          "`-DC62_TETRA_LOG=OFF` builds without the log.",
+        ],
+      },
+      {
+        type: "note",
+        text: "options go after the image name. cmake remembers them in `build_c62`, so pass an option again with its default value, or delete the folder, to drop it.",
+      },
+    ],
+  },
+  {
     id: "install",
     title: "1. install cskburn",
     blocks: [
@@ -350,6 +414,7 @@ const steps = (...ids: string[]) =>
 /** The steps in groups, the way the manual groups its pages */
 export const flashingSections: FlashSection[] = [
   { id: "getting-ready", heading: "getting ready", steps: steps("need", "install", "port") },
+  { id: "build-your-own", heading: "build your own", steps: steps("build") },
   { id: "flashing", heading: "flashing", steps: steps("burn-mode", "backup", "flash", "check") },
   { id: "stock-firmware", heading: "going back to the stock firmware", steps: steps("stock") },
   { id: "troubleshooting", heading: "troubleshooting", steps: steps("trouble") },
