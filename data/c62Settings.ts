@@ -632,8 +632,8 @@ export const topMenu: SimMenu = {
     {
       id: "about",
       name: "About",
-      explain: "who made the firmware: my fork first, then the OpenRTX authors.",
-      page: { lines: ["C62 fork:", "Jackson Zhou", "jkzhou.ca", "OpenRTX by:", "..."] },
+      explain: "who made the firmware: Super62 first, then Wojciech (SP5WWP) for the C62 and TETRA work, then the OpenRTX authors.",
+      page: { lines: ["Super62 by:", "Jackson Zhou", "jkzhou.ca", "C62 & TETRA:", "SP5WWP", "OpenRTX by:", "..."] },
     },
   ],
 };

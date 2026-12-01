@@ -14,7 +14,7 @@ export default function Image() {
     section: "projects",
     title: "channel lists",
     description:
-      "how to write a channel list for my C62 TETRA firmware, with memory channels and named talkgroups, and put it on the radio.",
+      "how to write a channel list for Super62, my C62 firmware, with memory channels and named talkgroups, and put it on the radio.",
     image: "/projects/c62-manual/menu-11-about.png",
     fit: "contain",
   });

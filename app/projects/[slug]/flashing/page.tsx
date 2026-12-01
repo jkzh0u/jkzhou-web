@@ -43,7 +43,7 @@ export default async function FlashingRoute({ params }: { params: Promise<{ slug
           className="load-reveal inline-flex items-center gap-1.5 text-neutral-500 transition-colors hover:text-neutral-900"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />
-          C62 TETRA project
+          Super62
         </Link>
         <h1 className="load-reveal mt-4 text-4xl font-semibold sm:text-5xl">{TITLE}</h1>
         <p

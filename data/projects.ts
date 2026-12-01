@@ -46,9 +46,9 @@ export type RadioSite = {
 
 export const projects: Project[] = [
   {
-    name: "C62 TETRA project",
+    name: "Super62",
     description:
-      "firmware that turns the Retevis C62 handheld into a TETRA receiver that follows calls and roams between cells on its own.",
+      "Super62, my firmware that turns the Retevis C62 handheld into a TETRA receiver that follows calls and roams between cells on its own.",
     slug: "c62",
     date: "nov '26",
     topics: ["radio"],
@@ -62,6 +62,7 @@ export const projects: Project[] = [
           "the [piSDR](/projects/sdr) could listen in on TETRA, but it's a raspberry pi, an SDR and a battery board in a case, running a whole stack of software. I wanted the same thing in one handheld radio I could carry around.",
           "I came across Wojciech Kaczmarski's [blog article](https://m17project.org/2026/10/27/an-unmodified-c62-can-not-decode-tetra-or-can-it/) about how a cheap C62 can be used to monitor TETRA. the software was a proof of concept, and it didn't support multiple carrier frequencies. this fork of the firmware adds that. I wrote it for the TTC in Toronto, which is the only TETRA network I have around me, but nothing about Toronto is in the firmware: you load your own network's channel list.",
           "ready-made firmware is on the [releases page](https://github.com/jkzh0u/OpenRTX/releases/latest), and the [flashing guide](/projects/c62/flashing) walks through putting it on the radio.",
+          "I call it Super62, after Super 35, the film format that gets more out of the same frame. it's still a fork of OpenRTX, with Wojciech's C62 and TETRA work underneath.",
           "a receiver that decodes TETRA isn't the same as one you can use, though. you had to tune it by hand, it lost the call whenever the network moved it to another frequency, and it had no idea which of the network's talkgroups you cared about. my fork fixes that.",
           "my radio's here now, and it works: it decodes the TTC, follows calls to other carriers, saves calls and plays them back, and does FM on the same firmware. it's still a WIP: cell tracking is getting tuned on rides, and M17 hasn't been tried on air yet.",
         ],

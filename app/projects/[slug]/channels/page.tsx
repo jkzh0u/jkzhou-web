@@ -18,7 +18,7 @@ export function generateStaticParams() {
 
 const TITLE = "channel lists";
 const DESCRIPTION =
-  "how to write a channel list for my C62 TETRA firmware, with memory channels and named talkgroups, and put it on the radio.";
+  "how to write a channel list for Super62, my C62 firmware, with memory channels and named talkgroups, and put it on the radio.";
 
 export async function generateMetadata({
   params,
@@ -42,7 +42,7 @@ export default async function ChannelsRoute({ params }: { params: Promise<{ slug
           className="load-reveal inline-flex items-center gap-1.5 text-neutral-500 transition-colors hover:text-neutral-900"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />
-          C62 TETRA project
+          Super62
         </Link>
         <h1 className="load-reveal mt-4 text-4xl font-semibold sm:text-5xl">{TITLE}</h1>
         <p

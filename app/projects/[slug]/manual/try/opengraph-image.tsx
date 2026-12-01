@@ -14,7 +14,7 @@ export default function Image() {
     section: "projects",
     title: "try the C62 menus",
     description:
-      "click through every menu and setting of my C62 firmware like on the radio, with what each one does as you go, and hear the FM sounds.",
+      "click through every menu and setting of Super62, my C62 firmware, like on the radio, with what each one does as you go, and hear the FM sounds.",
     image: "/projects/c62-manual/menu-03-settings.png",
     fit: "contain",
   });
