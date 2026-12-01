@@ -35,7 +35,7 @@ export default async function ChannelsRoute({ params }: { params: Promise<{ slug
   if (slug !== CHANNELS_SLUG) notFound();
 
   return (
-    <main className="min-h-screen bg-background px-4 pt-24 pb-24 text-foreground sm:px-8 sm:pt-28 lg:px-20 lg:pt-32">
+    <main className="min-h-screen bg-background px-4 pt-24 pb-24 text-foreground sm:px-10 sm:pt-28 lg:px-28 lg:pt-32 xl:px-44 2xl:px-60">
       <div className="mx-auto max-w-7xl">
         <Link
           href={`/projects/${slug}`}

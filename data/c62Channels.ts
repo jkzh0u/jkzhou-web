@@ -1,11 +1,11 @@
 // How to write a channel list for the C62 firmware and put it on the radio, shown at
-// /projects/c62/channels. Taken from the firmware's channel list guide (OpenRTX, c62/channels branch).
+// /projects/c62/channels. Taken from the firmware's channel list guide (Super62, c62/channels branch).
 // Same shape as the flashing page, so it uses the same guide.
 
 import type { FlashSection } from "./c62Flashing";
 
 export const channelsIntro =
-  "the firmware has no channels in it. memory mode channels, TETRA talkgroup names and filters all come from a list you write and flash on its own.";
+  "the firmware has no channels in it. memory mode channels, TETRA talkgroup names and filters, and DMR names all come from a list you write and flash on its own.";
 
 export const channelsSections: FlashSection[] = [
   {
@@ -16,8 +16,8 @@ export const channelsSections: FlashSection[] = [
         id: "copy",
         title: "1. copy the example list",
         blocks: [
-          { type: "p", text: "from the workspace folder (the one that holds `OpenRTX`):" },
-          { type: "code", code: "cp OpenRTX/scripts/c62/channels/example.h my_channels.h" },
+          { type: "p", text: "from the workspace folder (the one that holds `Super62`):" },
+          { type: "code", code: "cp Super62/scripts/c62/channels/example.h my_channels.h" },
           {
             type: "p",
             text: "`ttc_tetra.h` is a full real list for Toronto, if you'd like a bigger example.",
@@ -34,16 +34,17 @@ export const channelsSections: FlashSection[] = [
           },
           {
             type: "code",
-            code: `CPS_CHANNEL("NOAA WX 1", 162550000, OPMODE_FM)
+            code: `CPS_CHANNEL("2m Simplex", 146550000, OPMODE_FM)
 CPS_CHANNEL("M17 Simplex", 433475000, OPMODE_M17)
-CPS_CHANNEL("TETRA Site 1", 390012500, OPMODE_TETRA)`,
+CPS_CHANNEL("TETRA Site 1", 390012500, OPMODE_TETRA)
+CPS_CHANNEL("DMR Rptr", 443850000, OPMODE_DMR)`,
           },
           {
             type: "list",
             items: [
               "name: plain ASCII. the main screen shows 12 characters.",
               "frequency: in Hz, so 390.0125 MHz is `390012500`.",
-              "mode: `OPMODE_FM`, `OPMODE_M17` or `OPMODE_TETRA`. each channel starts its own mode.",
+              "mode: `OPMODE_FM`, `OPMODE_M17`, `OPMODE_TETRA` or `OPMODE_DMR`. each channel starts its own mode.",
             ],
           },
           { type: "p", text: "these channels are receive only. delete the example lines you don't want." },
@@ -122,6 +123,31 @@ TETRA_ID(9999, "Emergency", TF_EVERY | TF_ALARM)`,
           },
         ],
       },
+      {
+        id: "dmr",
+        title: "5. optional: DMR names and channels",
+        blocks: [
+          {
+            type: "p",
+            text: "`DMR_ID` names a talkgroup or a radio ID, so the D mode screens and the call history show the name instead of the number:",
+          },
+          {
+            type: "code",
+            code: `DMR_ID(91, "Worldwide")
+DMR_ID(3020, "Ontario")
+DMR_ID(3021234, "Bob")`,
+          },
+          {
+            type: "p",
+            text: "`DMR_CHANNEL` is a simplex channel D mode can transmit on: name, frequency in Hz, and `\"\"`. transmitting needs a firmware you build yourself (see [the manual](/projects/c62/manual#dmr-tx)). in the released firmware it works as a normal receive channel.",
+          },
+          { type: "code", code: `DMR_CHANNEL("DMR Simplex", 441000000, "")` },
+          {
+            type: "p",
+            text: "the third field can instead hold a key, 1 to 10 hex digits: calls on that channel are then encrypted and decrypted with Enhanced Privacy.",
+          },
+        ],
+      },
     ],
   },
   {
@@ -130,12 +156,12 @@ TETRA_ID(9999, "Emergency", TF_EVERY | TF_ALARM)`,
     steps: [
       {
         id: "build",
-        title: "5. build the image and check it",
+        title: "6. build the image and check it",
         blocks: [
           {
             type: "code",
-            code: `python3 OpenRTX/scripts/chlist.py my_channels.h -o channels.bin
-python3 OpenRTX/scripts/chlist.py --show channels.bin`,
+            code: `python3 Super62/scripts/chlist.py my_channels.h -o channels.bin
+python3 Super62/scripts/chlist.py --show channels.bin`,
           },
           {
             type: "p",
@@ -143,13 +169,13 @@ python3 OpenRTX/scripts/chlist.py --show channels.bin`,
           },
           {
             type: "p",
-            text: "if you'd rather build the list with the firmware, add `-DC62_CHANNELS=../my_channels.h` to the docker build command. the path is relative to the `OpenRTX` folder. the image then comes out as `OpenRTX/build_c62/zephyr/channels.bin`.",
+            text: "if you'd rather build the list with the firmware, add `-DC62_CHANNELS=../my_channels.h` to the docker build command. the path is relative to the `Super62` folder. the image then comes out as `Super62/build_c62/zephyr/channels.bin`.",
           },
         ],
       },
       {
         id: "flash",
-        title: "6. flash it",
+        title: "7. flash it",
         blocks: [
           {
             type: "p",
@@ -166,33 +192,6 @@ python3 OpenRTX/scripts/chlist.py --show channels.bin`,
           {
             type: "note",
             text: "this writes only the channel list: your firmware, saved settings and the radio's calibration aren't touched.",
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: "using",
-    heading: "using your channels",
-    steps: [
-      {
-        id: "on-radio",
-        title: "7. use them on the radio",
-        blocks: [
-          {
-            type: "list",
-            items: [
-              "memory mode: press red to switch from VFO to memory mode, then up / down to step through your channels. to jump to one, type its number: it jumps after 2 s, or straight away with green.",
-              "from the menu: green, then Channels, lists them all. the [manual](/projects/c62/manual#channels) has that page, and the rest of the menu.",
-            ],
-          },
-          {
-            type: "p",
-            text: "if you have the log running (`c62_log.py`), the radio prints `Channel list: N channels, N TETRA names` at power on. `none flashed` means it found no list at that address. `not used, damaged or other version` means rebuild the image with this firmware's `chlist.py` and flash it again.",
-          },
-          {
-            type: "p",
-            text: "to change channels later, edit `my_channels.h`, then repeat steps 5 and 6. your settings are kept.",
           },
         ],
       },

@@ -1,5 +1,5 @@
 // How to flash the C62 firmware, shown at /projects/c62/flashing.
-// Taken from the firmware's FLASHING.md (OpenRTX, c62/channels branch).
+// Taken from the firmware's FLASHING.md (Super62, c62/channels branch).
 // In text, `code` is monospace and [label](url) is a link.
 
 export type OS = "macos" | "linux" | "windows";
@@ -32,8 +32,8 @@ export type FlashStep = {
 };
 
 const RELEASES = "https://github.com/LISTENAI/cskburn/releases";
-const FIRST_FLASH = "https://github.com/jkzh0u/OpenRTX/blob/c62/channels/scripts/c62/FIRST_FLASH.md";
-const FIRMWARE = "https://github.com/jkzh0u/OpenRTX/releases/latest";
+const FIRST_FLASH = "https://github.com/jkzh0u/Super62/blob/c62/channels/scripts/c62/FIRST_FLASH.md";
+const FIRMWARE = "https://github.com/jkzh0u/Super62/releases/latest";
 
 export const flashingIntro =
   "step by step, for macOS, Linux and Windows. it takes about 15 minutes the first time.";
@@ -49,7 +49,7 @@ export const flashing: FlashStep[] = [
         type: "list",
         items: [
           "a USB programming cable with a 2-pin Kenwood plug.",
-          `the firmware files. download them from the [releases](${FIRMWARE}): \`super62.bin\`, \`dsp_firmware.bin\`, and a ready-made channel list for the TTC or the example. or build them yourself with docker (see the [project page](/projects/c62)); they end up in \`OpenRTX/build_c62/zephyr/\`.`,
+          `the firmware files. download them from the [releases](${FIRMWARE}): \`super62.bin\`, \`dsp_firmware.bin\`, and a ready-made channel list for the TTC or the example. or build them yourself with docker (see the [project page](/projects/c62)); they end up in \`Super62/build_c62/zephyr/\`.`,
           "your channel list, `channels.bin`. the firmware has no channels in it, so this is part of the install, not an extra: see [channel lists](/projects/c62/channels) for how to make one.",
           "cskburn, the flashing tool for the radio's chip. step 1 installs it.",
           "about 5 MB of space for the backup, and somewhere to keep a copy of it other than your computer.",
@@ -95,10 +95,10 @@ export const flashing: FlashStep[] = [
       {
         type: "code",
         code: `mkdir c62-ws && cd c62-ws
-git clone -b c62/channels https://github.com/jkzh0u/OpenRTX.git
+git clone -b c62/channels https://github.com/jkzh0u/Super62.git
 
-# build the toolchain image, once
-docker build -t openrtx-c62 OpenRTX/scripts/c62
+# build the toolchain image: once, and again after an update
+docker build -t openrtx-c62 Super62/scripts/c62
 
 # build the firmware
 docker run --rm -it --user "$(id -u):$(id -g)" \\
@@ -106,7 +106,7 @@ docker run --rm -it --user "$(id -u):$(id -g)" \\
       },
       {
         type: "p",
-        text: "the files end up in `OpenRTX/build_c62/zephyr/`: `zephyr.bin` and `dsp_firmware.bin`, which flash as in step 5.",
+        text: "the files end up in `Super62/build_c62/zephyr/`: `zephyr.bin` and `dsp_firmware.bin`, which flash as in step 5.",
       },
       { type: "heading", text: "with your channel list" },
       {
@@ -115,9 +115,9 @@ docker run --rm -it --user "$(id -u):$(id -g)" \\
       },
       {
         type: "code",
-        code: `cp OpenRTX/scripts/c62/channels/example.h my_channels.h
-python3 OpenRTX/scripts/chlist.py my_channels.h -o channels.bin
-python3 OpenRTX/scripts/chlist.py --show channels.bin`,
+        code: `cp Super62/scripts/c62/channels/example.h my_channels.h
+python3 Super62/scripts/chlist.py my_channels.h -o channels.bin
+python3 Super62/scripts/chlist.py --show channels.bin`,
       },
       {
         type: "p",
@@ -136,6 +136,7 @@ python3 OpenRTX/scripts/chlist.py --show channels.bin`,
           "`-DC62_TETRA_FOLLOW=OFF` and `-DC62_TETRA_ROAM=OFF` build without call following and cell tracking.",
           "`-DC62_TETRA_SPEECH=OFF` builds without speech.",
           "`-DC62_TETRA_LOG=OFF` builds without the log.",
+          "`-DC62_DMR_VOICE=ON -DC62_DMR_TX=ON` adds DMR voice and DMR transmit. this is the only way to tx on DMR: the voice codec is patented, so the released firmware leaves both out.",
         ],
       },
       {
@@ -283,16 +284,16 @@ sudo usermod -aG uucp "$USER"      # Arch`,
       {
         type: "code",
         os: ["windows"],
-        code: "cp OpenRTX/build_c62/zephyr/{zephyr,dsp_firmware,channels}.bin /mnt/c/c62/",
+        code: "cp Super62/build_c62/zephyr/{zephyr,dsp_firmware,channels}.bin /mnt/c/c62/",
       },
       { type: "p", text: "burn mode again (step 3), then flash all three files together, the channel list included:" },
       {
         type: "code",
         os: ["macos", "linux"],
         code: `cskburn -s PORT -C 6 -b 115200 -v --verify-all \\
-    0x100000 OpenRTX/build_c62/zephyr/dsp_firmware.bin \\
-    0x2c0000 OpenRTX/build_c62/zephyr/channels.bin \\
-    0x000000 OpenRTX/build_c62/zephyr/zephyr.bin`,
+    0x100000 Super62/build_c62/zephyr/dsp_firmware.bin \\
+    0x2c0000 Super62/build_c62/zephyr/channels.bin \\
+    0x000000 Super62/build_c62/zephyr/zephyr.bin`,
       },
       {
         type: "code",
@@ -320,12 +321,12 @@ sudo usermod -aG uucp "$USER"      # Arch`,
         type: "p",
         text: "the firmware writes a log on the same cable at 115200 baud. with Python 3 and `pip install pyserial`:",
       },
-      { type: "code", os: ["macos", "linux"], code: "python3 OpenRTX/scripts/c62_log.py -p PORT -o first.log" },
-      { type: "code", os: ["windows"], code: "python OpenRTX\\scripts\\c62_log.py -p PORT -o first.log" },
+      { type: "code", os: ["macos", "linux"], code: "python3 Super62/scripts/c62_log.py -p PORT -o first.log" },
+      { type: "code", os: ["windows"], code: "python Super62\\scripts\\c62_log.py -p PORT -o first.log" },
       {
         type: "p",
         os: ["windows"],
-        text: "if the OpenRTX folder is only inside WSL, copy `c62_log.py` next to the other files and run it as `python c62_log.py ...`.",
+        text: "if the Super62 folder is only inside WSL, copy `c62_log.py` next to the other files and run it as `python c62_log.py ...`.",
       },
       {
         type: "p",

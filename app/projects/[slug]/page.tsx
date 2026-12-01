@@ -4,7 +4,7 @@ import { projects, type RadioSite } from "@/data/projects";
 import { pageMetadata } from "@/lib/seo";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { BookOpen, ListChecks, Zap } from "lucide-react";
 import SdrViewer from "../../components/SdrViewer";
 import C62Viewer from "../../components/C62Viewer";
 import ProjectVideo from "../../components/ProjectVideo";
@@ -193,49 +193,37 @@ export default async function ProjectPage({
                       className="inline-flex h-10 items-center gap-1.5 border border-neutral-300 px-4 text-neutral-700 transition-colors hover:border-neutral-900 hover:text-neutral-950"
                     >
                       visit {new URL(project.href).host}
-                      <ArrowUpRight className="size-4" aria-hidden="true" />
                     </a>
                   )}
                   {slug === "c62" && (
-                    <Link
-                      href="/projects/c62/manual"
-                      className="inline-flex h-10 items-center gap-1.5 border border-neutral-300 px-4 text-neutral-700 transition-colors hover:border-neutral-900 hover:text-neutral-950"
-                    >
-                      read the manual
-                      <ArrowRight className="size-4" aria-hidden="true" />
-                    </Link>
-                  )}
-                  {slug === "c62" && (
-                    <Link
-                      href="/projects/c62/flashing"
-                      className="inline-flex h-10 items-center gap-1.5 border border-neutral-300 px-4 text-neutral-700 transition-colors hover:border-neutral-900 hover:text-neutral-950"
-                    >
-                      flashing instructions
-                      <ArrowRight className="size-4" aria-hidden="true" />
-                    </Link>
-                  )}
-                  {slug === "c62" && (
-                    <Link
-                      href="/projects/c62/channels"
-                      className="inline-flex h-10 items-center gap-1.5 border border-neutral-300 px-4 text-neutral-700 transition-colors hover:border-neutral-900 hover:text-neutral-950"
-                    >
-                      channel lists
-                      <ArrowRight className="size-4" aria-hidden="true" />
-                    </Link>
+                    <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-3">
+                      {[
+                        { href: "/projects/c62/flashing", label: "flash it", Icon: Zap },
+                        { href: "/projects/c62/manual", label: "manual", Icon: BookOpen },
+                        { href: "/projects/c62/channels", label: "channel lists", Icon: ListChecks },
+                      ].map(({ href, label, Icon }) => (
+                        <Link
+                          key={href}
+                          href={href}
+                          className="group flex h-12 items-center gap-2.5 border border-neutral-300 px-3.5 text-neutral-800 transition-colors hover:border-neutral-900 hover:text-neutral-950"
+                        >
+                          <Icon className="size-4 shrink-0 text-neutral-500 transition-colors group-hover:text-neutral-900" aria-hidden="true" />
+                          {label}
+                        </Link>
+                      ))}
+                    </div>
                   )}
                   {project.repo && (
                     <a
                       href={project.repo}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="group inline-flex h-10 items-center gap-2 bg-neutral-900 pr-4 pl-3.5 text-white transition-colors hover:bg-neutral-700"
+                      className={`group inline-flex items-center gap-2 bg-neutral-900 text-white transition-colors hover:bg-neutral-700 ${
+                        slug === "c62" ? "h-12 w-full px-3.5" : "h-10 px-4"
+                      }`}
                     >
                       <GithubIcon size={18} />
                       view source
-                      <ArrowUpRight
-                        className="size-4 text-white/60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white"
-                        aria-hidden="true"
-                      />
                     </a>
                   )}
                 </div>

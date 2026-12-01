@@ -691,11 +691,11 @@ export default function C62Viewer({ screen, alarm }: { screen: string; alarm?: s
   return (
     // The track is taller than the stage by the scroll that plays the sequence. On desktop it also
     // fills its grid column, so the stage stays pinned beside the write up.
-    <div ref={trackRef} className="min-h-[172svh] lg:h-full lg:min-h-[calc(210svh-10rem)]">
-      {/* Shorter than the screen on phones, so there is always somewhere to swipe the page past it */}
+    <div ref={trackRef} className="min-h-[184svh] lg:h-full lg:min-h-[calc(210svh-10rem)]">
+      {/* A little shorter than the screen on phones, so there is always somewhere to swipe the page past it */}
       <div
         ref={stageRef}
-        className="sticky top-20 h-[62svh] w-full lg:top-24 lg:h-[calc(100svh-10rem)] lg:min-h-[480px]"
+        className="sticky top-20 h-[74svh] w-full lg:top-24 lg:h-[calc(100svh-10rem)] lg:min-h-[480px]"
       >
         {/* Runs to the screen edges on phones, where the floor shadow is wider than the page column */}
         <div ref={mountRef} className="absolute inset-y-0 -inset-x-4 grid place-items-center md:inset-x-0">

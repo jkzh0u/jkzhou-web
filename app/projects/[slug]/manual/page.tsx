@@ -1,8 +1,7 @@
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { pageMetadata } from "@/lib/seo";
 import ManualNav from "../../../components/ManualNav";
 import C62PageLinks from "../../../components/C62PageLinks";
@@ -19,7 +18,7 @@ export function generateStaticParams() {
 
 const TITLE = "C62 manual";
 const DESCRIPTION =
-  "every menu and setting in Super62, my C62 firmware: what each one does, what it starts at, and the screen it's on.";
+  "how to use Super62 on your C62: the keys, each mode, and calls and replay.";
 
 export async function generateMetadata({
   params,
@@ -74,12 +73,12 @@ function KeyText({ text }: { text: string }) {
 function ManualTableView({ page }: { page: ManualPage }) {
   if (!page.table) return null;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+    <div className="my-4 overflow-x-auto">
+      <table className="w-full border-collapse border border-neutral-300 text-left text-sm">
         <thead>
-          <tr className="border-b border-neutral-900 text-xs text-neutral-400 lowercase">
+          <tr className="bg-neutral-100">
             {page.table.columns.map((column) => (
-              <th key={column} scope="col" className="py-2 pr-4 pl-1 font-mono font-normal">
+              <th key={column} scope="col" className="border border-neutral-300 px-3 py-1.5 font-semibold">
                 {column}
               </th>
             ))}
@@ -87,14 +86,14 @@ function ManualTableView({ page }: { page: ManualPage }) {
         </thead>
         <tbody>
           {page.table.rows.map((row) => (
-            <tr key={row.join("|")} className="border-b border-neutral-200 align-top transition-colors hover:bg-neutral-50">
+            <tr key={row.join("|")} className="align-top">
               {row.map((cell, i) => (
                 <td
                   key={i}
                   className={
                     i === 0
-                      ? "py-3 pr-4 pl-1 font-medium whitespace-nowrap text-neutral-900"
-                      : "py-3 pr-4 leading-relaxed text-neutral-600"
+                      ? "border border-neutral-300 bg-neutral-50 px-3 py-1.5 font-medium whitespace-nowrap"
+                      : "border border-neutral-300 px-3 py-1.5 leading-6 text-neutral-700"
                   }
                 >
                   <KeyText text={cell} />
@@ -108,63 +107,61 @@ function ManualTableView({ page }: { page: ManualPage }) {
   );
 }
 
-function Screens({ page }: { page: ManualPage }) {
-  if (!page.screens) return null;
-  const many = page.screens.length > 1;
+// "scan: hold 0..." is shown as a label with the explanation beside it, so each feature in a long
+// page can be found by eye. Any other paragraph is plain text.
+const LABEL = /^([A-Za-z0-9][A-Za-z0-9 .+/›-]{1,22}):\s+([\s\S]+)$/;
+
+function ParagraphText({ paragraph }: { paragraph: string }) {
+  const match = LABEL.exec(paragraph);
+  if (!match) {
+    return (
+      <p className="my-3 text-[15px] leading-7 text-neutral-800">
+        <KeyText text={paragraph} />
+      </p>
+    );
+  }
   return (
-    <div className={many ? "grid grid-cols-1 gap-4 sm:grid-cols-3" : "max-w-xs"}>
-      {page.screens.map((screen) => (
-        <figure key={screen.src}>
-          <div className="bg-neutral-950 p-2.5">
-            <Image
-              src={screen.src}
-              alt={screen.alt}
-              width={640}
-              height={512}
-              unoptimized
-              className="h-auto w-full [image-rendering:pixelated]"
-            />
-          </div>
-          <figcaption className="mt-2 font-mono text-xs text-neutral-400">{screen.caption}</figcaption>
-        </figure>
-      ))}
+    <div className="my-4 border-l-2 border-neutral-200 pl-4 md:grid md:grid-cols-[7.5rem_minmax(0,1fr)] md:gap-4">
+      <p className="text-sm font-semibold text-neutral-900 md:pt-[3px]">{match[1]}</p>
+      <p className="mt-0.5 text-[15px] leading-7 text-neutral-700 md:mt-0">
+        <KeyText text={match[2]} />
+      </p>
     </div>
   );
 }
 
+function Paragraphs({ paragraphs }: { paragraphs?: ManualPage["paragraphs"] }) {
+  if (!paragraphs) return null;
+  return (
+    <>
+      {paragraphs.map((paragraph) =>
+        typeof paragraph === "string" ? (
+          <div key={paragraph} className="max-w-3xl">
+            <ParagraphText paragraph={paragraph} />
+          </div>
+        ) : (
+          <pre
+            key={paragraph.code}
+            className="my-3 max-w-3xl overflow-x-auto border border-neutral-300 bg-neutral-50 px-3 py-2 font-mono text-[13px] leading-6 text-neutral-800"
+          >
+            {paragraph.code}
+          </pre>
+        ),
+      )}
+    </>
+  );
+}
+
 function PageEntry({ page }: { page: ManualPage }) {
-  const sideBySide = page.screens?.length === 1 && (page.table || page.paragraphs);
-  const body = (
-    <div className="min-w-0 space-y-4">
-      {page.paragraphs?.map((paragraph) => (
-        <p key={paragraph} className="text-lg leading-relaxed text-neutral-600">
-          <KeyText text={paragraph} />
-        </p>
-      ))}
+  return (
+    <article id={page.id} className="scroll-mt-24">
+      <h3 className="mt-8 mb-2 text-xl font-semibold">{page.title}</h3>
+      <Paragraphs paragraphs={page.paragraphs} />
       <ManualTableView page={page} />
       {page.note && (
-        <p className="text-sm leading-relaxed text-neutral-500">
+        <p className="my-3 max-w-4xl text-sm leading-6 text-neutral-600">
           <KeyText text={page.note} />
         </p>
-      )}
-    </div>
-  );
-
-  return (
-    <article id={page.id} className="scroll-mt-28 border-t border-neutral-200 pt-8">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="mr-2 text-xl font-semibold sm:text-2xl">{page.title}</h3>
-      </div>
-      {sideBySide ? (
-        <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-[16rem_minmax(0,1fr)]">
-          <Screens page={page} />
-          {body}
-        </div>
-      ) : (
-        <div className="mt-4 space-y-6">
-          <Screens page={page} />
-          {body}
-        </div>
       )}
     </article>
   );
@@ -175,59 +172,45 @@ export default async function ManualRoute({ params }: { params: Promise<{ slug: 
   if (slug !== MANUAL_SLUG) notFound();
 
   return (
-    <main className="min-h-screen bg-background px-4 pt-24 pb-24 text-foreground sm:px-8 sm:pt-28 lg:px-20 lg:pt-32">
+    <main className="min-h-screen bg-background px-4 pt-24 pb-24 text-foreground sm:px-10 sm:pt-28 lg:px-28 lg:pt-32 xl:px-44 2xl:px-60">
       <div className="mx-auto max-w-7xl">
         <Link
           href={`/projects/${slug}`}
-          className="load-reveal inline-flex items-center gap-1.5 text-neutral-500 transition-colors hover:text-neutral-900"
+          className="load-reveal inline-flex items-center gap-1.5 text-sm text-neutral-500 transition-colors hover:text-neutral-900"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />
           Super62
         </Link>
-        <h1 className="load-reveal mt-4 text-4xl font-semibold sm:text-5xl">{TITLE}</h1>
+        <h1 className="load-reveal mt-4 border-b border-neutral-300 pb-2 text-4xl font-semibold">{TITLE}</h1>
+        <p className="load-reveal mt-2 text-sm text-neutral-500" style={{ animationDelay: "0.08s" }}>
+          from Super62, the C62 firmware
+        </p>
         <p
-          className="load-reveal mt-3 max-w-3xl text-lg leading-relaxed text-neutral-500"
+          className="load-reveal mt-4 max-w-4xl text-[15px] leading-7 text-neutral-800"
           style={{ animationDelay: "0.12s" }}
         >
           {DESCRIPTION}
         </p>
-        <Link
-          href={`/projects/${slug}/manual/try`}
-          className="load-reveal group mt-10 flex max-w-3xl items-start justify-between gap-4 border border-neutral-200 p-5 transition-colors hover:border-neutral-900"
-          style={{ animationDelay: "0.2s" }}
-        >
-          <span>
-            <span className="block text-lg font-semibold">try the menus</span>
-            <span className="mt-1 block leading-relaxed text-neutral-500">
-              click through them on a simulated screen, and hear the talk permit and roger beeps
-            </span>
-          </span>
-          <ArrowRight
-            className="mt-1.5 size-4 shrink-0 text-neutral-400 transition-transform group-hover:translate-x-0.5 group-hover:text-neutral-900"
-            aria-hidden="true"
-          />
-        </Link>
 
         <div
-          className="load-reveal mt-12 grid grid-cols-1 gap-10 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-16"
-          style={{ animationDelay: "0.28s" }}
+          className="load-reveal mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-12"
+          style={{ animationDelay: "0.24s" }}
         >
           <div className="lg:sticky lg:top-28 lg:self-start">
             <ManualNav sections={manual.map(({ id, heading, pages }) => ({ id, heading, pages: pages.map((p) => ({ id: p.id, title: p.title })) }))} />
           </div>
 
-          <div className="min-w-0 space-y-24">
-            {manual.map((section, index) => (
-              <section key={section.id} id={section.id} className="scroll-mt-28 space-y-8">
-                <div className="space-y-3">
-                  <p className="font-mono text-sm text-neutral-400">{String(index + 1).padStart(2, "0")}</p>
-                  <h2 className="text-2xl font-semibold sm:text-3xl">{section.heading}</h2>
-                  {section.paragraphs?.map((paragraph) => (
-                    <p key={paragraph} className="max-w-3xl text-lg leading-relaxed text-neutral-600">
-                      <KeyText text={paragraph} />
-                    </p>
-                  ))}
-                </div>
+          <div className="min-w-0">
+            {manual.map((section) => (
+              <section key={section.id} id={section.id} className="mt-14 scroll-mt-24 first:mt-0">
+                <h2 className="mb-3 border-b border-neutral-300 pb-1 text-3xl font-semibold">
+                  {section.heading}
+                </h2>
+                {section.paragraphs?.map((paragraph) => (
+                  <p key={paragraph} className="my-3 max-w-4xl text-[15px] leading-7 text-neutral-800">
+                    <KeyText text={paragraph} />
+                  </p>
+                ))}
                 {section.pages.map((page) => (
                   <PageEntry key={page.id} page={page} />
                 ))}

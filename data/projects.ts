@@ -48,87 +48,54 @@ export const projects: Project[] = [
   {
     name: "Super62",
     description:
-      "Super62, my firmware that turns the Retevis C62 handheld into a TETRA receiver that follows calls and roams between cells on its own.",
+      "Super62, my firmware that turns the Retevis C62 handheld into a all-round super radio, includes TETRA, DMR, M17, and FM.",
     slug: "c62",
     date: "nov '26",
     topics: ["radio"],
-    repo: "https://github.com/jkzh0u/OpenRTX",
+    repo: "https://github.com/jkzh0u/Super62",
     video: "/projects/c62.mp4",
     poster: "/projects/c62.jpg",
     writeup: [
       {
         heading: "what is this?",
         paragraphs: [
-          "the [piSDR](/projects/sdr) could listen in on TETRA, but it's a raspberry pi, an SDR and a battery board in a case, running a whole stack of software. I wanted the same thing in one handheld radio I could carry around.",
-          "I came across Wojciech Kaczmarski's [blog article](https://m17project.org/2026/10/27/an-unmodified-c62-can-not-decode-tetra-or-can-it/) about how a cheap C62 can be used to monitor TETRA. the software was a proof of concept, and it didn't support multiple carrier frequencies. this fork of the firmware adds that. I wrote it for the TTC in Toronto, which is the only TETRA network I have around me, but nothing about Toronto is in the firmware: you load your own network's channel list.",
-          "ready-made firmware is on the [releases page](https://github.com/jkzh0u/OpenRTX/releases/latest), and the [flashing guide](/projects/c62/flashing) walks through putting it on the radio.",
-          "I call it Super62, after Super 35, the film format that gets more out of the same frame. it's still a fork of OpenRTX, with Wojciech's C62 and TETRA work underneath.",
-          "a receiver that decodes TETRA isn't the same as one you can use, though. you had to tune it by hand, it lost the call whenever the network moved it to another frequency, and it had no idea which of the network's talkgroups you cared about. my fork fixes that.",
-          "my radio's here now, and it works: it decodes the TTC, follows calls to other carriers, saves calls and plays them back, and does FM on the same firmware. it's still a WIP: cell tracking is getting tuned on rides, and M17 hasn't been tried on air yet.",
+          "the [piSDR](/projects/sdr) I made was bulky and wasn't practical. I wanted the same thing in a handheld radio I could carry around.",
+          "I came across Wojciech Kaczmarski's [blog article](https://m17project.org/2026/10/27/an-unmodified-c62-can-not-decode-tetra-or-can-it/) about how a cheap C62 can be used to monitor TETRA. the software was a proof of concept, and it didn't support multiple carrier frequencies. this fork of the firmware adds that.",
+          "then it became much more than just a TETRA monitor. I realized how powerful the C62 could be and started implementing new features. currently there is FM, DMR (rx, and tx if you build it yourself), TETRA (rx), and more to come.",
+          "the software is still a work in progress, there are bugs that need to be fixed.",
         ],
       },
       {
-        heading: "following calls and roaming",
+        heading: "features",
         paragraphs: [
-          "as I covered on the [piSDR page](/projects/sdr), a TETRA call starts on the control channel and then moves to a traffic carrier. the proof of concept had no multi carrier support: it could only stay on a single channel, so it lost the call as soon as the network moved it. I added a call follower that jumps to the carrier the network picks, and a fast retune in the BK4819 driver so the radio doesn't restart its receiver every time it does. all the carriers of a cell share the same timing, so the radio keeps its slot timing across the retune, and only decodes the timeslots of the call it's following.",
-          "it follows one call at a time, the first clear speech call it sees, and comes back to the main carrier when the call is released, goes silent for 10 seconds, or turns out to be encrypted. the catch is transmission trunking, where every transmission gets a new channel through the control channel: after 10 seconds of silence it returns to the main carrier and can miss the start of the next transmission.",
-          "I also added automatic cell tracking, so the radio moves between sites by itself as you move. when the cell gets weak it measures the neighbours the network broadcasts and moves to a stronger one, and when the signal is lost it scans every TETRA channel in your list. it shows where it came from, and when you turn it off it remembers the cell it was on, not the channel you picked. holding 0 (or pressing red) searches for the best signal right away.",
-          "when the cell drops below about -88 dBm it measures the neighbours, retuning for about 5 ms each, and moves to one that's at least 6 dB stronger twice in a row. it doesn't measure during a call unless the cell is about to be lost. if nothing is better it checks less and less often, so sitting at home on a weak cell doesn't keep costing decoded blocks. after losing the signal, it measures every carrier, tries the 4 strongest that are good enough to decode, and measures again, so coming out of a dead zone it locks within a few seconds. the first version tried every carrier in turn and could take over a minute; the real network is what showed that.",
+          "call history: instant replay of calls in any mode, TETRA, FM, DMR and more.",
+          "TETRA: talkgroup filtering, tower handovers (it moves to the strongest cell as you travel), call following across carriers, talkgroup contacts with names, saved calls, short messages, alarm calls, a field test screen, and more.",
+          "your own channel list: flashed next to the firmware, so one build works on any network.",
+          "DMR: rx in the released firmware. to tx on DMR (and hear DMR voice), you need to [build it yourself](/projects/c62/flashing), because the voice codec is patented and can't go in a release. I'm working on improving rx, as it currently decodes terribly.",
+          "FM: tones, scan, spectrum view, fast copy, DTMF, VOX, roger beeps, a broadcast FM radio, and more.",
+          "M17: default from OpenRTX.",
         ],
       },
       {
-        heading: "your own channel list",
+        heading: "flash it",
         paragraphs: [
-          "the firmware has no channels in it. memory mode channels, talkgroup names and filters come from a channel list you flash on its own, next to the firmware. so everyone flashes the same firmware with their own list, and changing your list doesn't need a new build.",
-          "a list is a text file with one entry per line. a python script turns it into a small image, checks it and tells you the line of anything it can't read, and the radio checks the image again at power on before using it. my TTC list has every above ground site, all 13 underground zones, and the identities of the talkgroups and train runs, and it comes out at about 4.5 KB. there's also an example list to start your own from, and a [page on writing and flashing your own](/projects/c62/channels).",
-          "talkgroups can have names, so the screen says Transit Control or Run 253 instead of a number. filters, selected with # and *, pick which groups you hear. my TTC list has a Riding filter for being on a train: every line's line calls plus Transit Control. holding a talkgroup locks onto it, and the radio plays one call at a time. alarm talkgroups come through every filter and turn the screen red.",
+          "ready-made firmware is on the [releases page](https://github.com/jkzh0u/Super62/releases/latest). the [flashing guide](/projects/c62/flashing) walks through putting it on the radio, backing up the stock firmware first, and building it yourself.",
         ],
       },
       {
-        heading: "settings, logs and a field test screen",
+        heading: "nerdy stuff for nerds",
         paragraphs: [
-          "settings and the channel you were on are saved a few seconds after you change them, and come back at power on. the C62 notices the knob turning off too late to write flash safely, so it doesn't wait for that. only what changed gets written. the OpenRTX port for the C62 didn't save anything before, so everything reset at every power off. the tricky part is where to write: the flash chip also holds calibration that's unique to each radio, so I only use an area that was found empty in every factory dump that was compared.",
-          "to see what the radio is doing, it sends a log over the programming cable: cells it locks to, calls and who's talking, short messages, when it retunes and why it moves between cells. it also keeps the last 256 KB of that log in memory, so after a ride with nothing plugged in, side key + 0 sends the whole thing.",
-          "for development there's also a baseband dump, which streams the raw 48 kHz audio from the receiver over the same cable as WAV files, so I can replay what the radio heard through the decoder on a computer. it shares the cable with the log, so it's a separate build option.",
-          "the menu has a field test screen like the service screen on a real TETRA radio: lock and phase error, signal in dBm, the cell and its location area, its neighbours, the network's clock, and the last signal measurement of each carrier.",
+          "the C62's radio chip, the BK4819, is an FM transceiver that knows nothing about digital modes. Super62 turns off its audio processing, so the main processor gets the raw FM discriminator output at 48,000 samples a second, and every digital mode is decoded in software from that. a discriminator outputs the signal's frequency. for the FSK modes (DMR, M17, NXDN) that is the data, since each symbol is one of four tones.",
+          "TETRA is pi/4-DQPSK, where the data is the carrier's phase turn each symbol. summing the discriminator's output over one symbol gives exactly that. a timing loop, a level fit and a small equalizer clean it up, and libtetra turns the soft bits into cell info, talkgroups and messages. [OpenACELP](https://github.com/sp5wwp/OpenACELP) decodes the speech. when the signal weakens, the radio measures the neighbour cells the network broadcasts and moves to a stronger one.",
+          "DMR is 4FSK at 4,800 symbols a second. the decoder finds the 48-bit sync pattern in each burst, which also sets its decision levels, and mbelib-neo decodes the AMBE+2 voice frames. transmit runs backwards, with the bursts fed to the BK4819's FM modulator as if they were audio. AMBE+2 is patented, so released binaries are receive-only and silent. to transmit, build it yourself.",
+          "M17 comes from OpenRTX unchanged. NXDN is in testing and not released.",
         ],
       },
       {
-        heading: "before you build",
+        heading: "ai disclaimer",
         paragraphs: [
-          "I wrapped it all up on top of Wojciech's [OpenRTX fork](https://github.com/sp5wwp/OpenRTX/tree/c62/tetra), which is itself built on [turnrye's OpenRTX fork](https://github.com/turnrye/OpenRTX). turnrye's one is focused on M17, and it uses the DSP firmware part of the radio, setting the baseband sample rate to 48kHz.",
-          "the speech comes out of [OpenACELP](https://github.com/sp5wwp/OpenACELP), a free codec written from the TETRA standard. it has no [ETSI](https://www.etsi.org) code in it, only the numbers the standard specifies, so the firmware can be shared: there are [ready-made builds](https://github.com/jkzh0u/OpenRTX/releases/latest), or you can build it yourself from [my fork](https://github.com/jkzh0u/OpenRTX).",
+          "AI tools helped write parts of this firmware and its documentation. I reviewed and tested it on my own radio, but it's a work in progress and can still have bugs or mistakes. flashing replaces the radio's firmware, so back it up first and flash at your own risk.",
         ],
-      },
-      {
-        heading: "build it yourself",
-        paragraphs: [
-          "you only need [docker](https://www.docker.com), git and python 3. the image holds the whole toolchain (the Zephyr SDK, west, cmake and ninja), and your source stays on your disk. on windows, use a WSL2 shell with the folder inside WSL.",
-          "the first command makes a folder for the workspace, since west puts the Zephyr fork and the radio's modules next to the OpenRTX checkout. building the image takes 5 to 10 minutes and about 2 GB, and the first firmware build downloads the Zephyr fork. after that, running the same docker command again only rebuilds what changed.",
-          "for your channel list, copy scripts/c62/channels/example.h, fill in your own channels and talkgroups, and build it with chlist.py. --show prints what an image holds. the -DC62_CHANNELS build option does the same thing during the firmware build, and writes channels.bin next to the firmware, which is how I build the TTC one.",
-          "build options go after the image name. the ones I'd know about: -DC62_TETRA_FOLLOW=OFF and -DC62_TETRA_ROAM=OFF build without call following and cell tracking, -DC62_TETRA_SPEECH=OFF builds without speech, and -DC62_TETRA_LOG=OFF builds without the log. cmake remembers them in build_c62, so pass an option again with its default value, or delete the folder, to drop it.",
-          "once it's built, the [flashing instructions](/projects/c62/flashing) cover installing the flashing tool, backing up your radio and flashing it, on macOS, Linux and Windows.",
-        ],
-        code: `mkdir c62-ws && cd c62-ws
-git clone -b c62/channels https://github.com/jkzh0u/OpenRTX.git
-
-# build the toolchain image, once
-docker build -t openrtx-c62 OpenRTX/scripts/c62
-
-# build the firmware (the same for everyone)
-docker run --rm -it --user "$(id -u):$(id -g)" \\
-    -v "$PWD":/work openrtx-c62
-
-# build your channel list
-cp OpenRTX/scripts/c62/channels/example.h my_channels.h
-python3 OpenRTX/scripts/chlist.py my_channels.h -o channels.bin
-python3 OpenRTX/scripts/chlist.py --show channels.bin
-
-# or build the firmware with your list, which also writes
-# OpenRTX/build_c62/zephyr/channels.bin
-docker run --rm -it --user "$(id -u):$(id -g)" \
-    -v "$PWD":/work openrtx-c62 \
-    c62-build -DC62_CHANNELS=scripts/c62/channels/ttc_tetra.h`,
       },
     ],
   },
