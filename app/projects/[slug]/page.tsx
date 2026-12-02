@@ -3,10 +3,12 @@ import type { Metadata } from "next";
 import { projects, type RadioSite } from "@/data/projects";
 import { pageMetadata } from "@/lib/seo";
 import Image from "next/image";
+import { Fragment } from "react";
 import Link from "next/link";
 import { BookOpen, ListChecks, Zap } from "lucide-react";
 import SdrViewer from "../../components/SdrViewer";
 import C62Viewer from "../../components/C62Viewer";
+import { C62DemoButton, C62DemoProvider, C62Stage } from "../../components/C62Demo";
 import ProjectVideo from "../../components/ProjectVideo";
 import HomelabDiagram from "../../components/HomelabDiagram";
 import OpentoWidget from "../../components/OpentoWidget";
@@ -111,16 +113,22 @@ export default async function ProjectPage({
 
   if (!project) notFound();
 
+  // the Super62 page shares which of the 3D model and the demo video is showing
+  const Scope = slug === "c62" ? C62DemoProvider : Fragment;
+
   return (
     <main className="min-h-screen bg-background px-4 pt-24 pb-24 text-foreground sm:px-8 sm:pt-28 lg:px-20 lg:pt-32">
       <div className="mx-auto max-w-7xl">
+        <Scope>
         <div className="grid grid-cols-1 gap-y-8 lg:grid-cols-2 lg:gap-x-10">
           {/* The viewer pins itself inside this column while the write up scrolls past */}
           <div className="media-reveal order-2 lg:order-none" style={{ animationDelay: "0.2s" }}>
             {slug === "sdr" ? (
               <SdrViewer screen="/projects/sdr-screen.mp4" />
             ) : slug === "c62" ? (
-              <C62Viewer screen="/projects/c62-screen.png" alarm="/projects/c62-alarm.png" />
+              <C62Stage>
+                <C62Viewer screen="/projects/c62-screen.png" alarm="/projects/c62-alarm.png" />
+              </C62Stage>
             ) : (
               // On desktop this box is one screen tall and pinned, so the media sits in the middle of
               // the screen while the write up scrolls. -mt-32 cancels the page's top padding (lg:pt-32)
@@ -213,13 +221,14 @@ export default async function ProjectPage({
                       ))}
                     </div>
                   )}
+                  {slug === "c62" && <C62DemoButton className="h-12 min-w-0 flex-1" />}
                   {project.repo && (
                     <a
                       href={project.repo}
                       target="_blank"
                       rel="noopener noreferrer"
                       className={`group inline-flex items-center gap-2 bg-neutral-900 text-white transition-colors hover:bg-neutral-700 ${
-                        slug === "c62" ? "h-12 w-full px-3.5" : "h-10 px-4"
+                        slug === "c62" ? "h-12 min-w-0 flex-1 justify-center px-3.5" : "h-10 px-4"
                       }`}
                     >
                       <GithubIcon size={18} />
@@ -255,6 +264,7 @@ export default async function ProjectPage({
             )}
           </div>
         </div>
+        </Scope>
       </div>
     </main>
   );
