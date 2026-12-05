@@ -125,7 +125,7 @@ TETRA_ID(9999, "Emergency", TF_EVERY | TF_ALARM)`,
       },
       {
         id: "dmr",
-        title: "5. optional: DMR names and channels",
+        title: "5. optional: DMR and NXDN names and channels",
         blocks: [
           {
             type: "p",
@@ -144,7 +144,17 @@ DMR_ID(3021234, "Bob")`,
           { type: "code", code: `DMR_CHANNEL("DMR Simplex", 441000000, "")` },
           {
             type: "p",
-            text: "the third field can instead hold a key, 1 to 10 hex digits: calls on that channel are then encrypted and decrypted with Enhanced Privacy.",
+            text: "the third field can instead hold a key, 1 to 10 hex digits: calls on that channel are then encrypted and decrypted with Enhanced Privacy. add `RX_ONLY` at the end to never transmit on it.",
+          },
+          { type: "code", code: `DMR_CHANNEL("Mall security", 461287500, "", RX_ONLY)` },
+          {
+            type: "p",
+            text: "NXDN works the same way: `NXDN_CHANNEL` for N mode (receive only, or `TX` at the end in your own build), `NXDN_ID` for names.",
+          },
+          {
+            type: "code",
+            code: `NXDN_CHANNEL("GO Lakeshore", 160830000)
+NXDN_ID(100, "Dispatch")`,
           },
         ],
       },

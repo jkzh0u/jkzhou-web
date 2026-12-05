@@ -1,5 +1,5 @@
 // How to flash the C62 firmware, shown at /projects/c62/flashing.
-// Taken from the firmware's FLASHING.md (Super62, c62/channels branch).
+// Taken from the firmware's FLASHING.md (Super62, c62/stable branch).
 // In text, `code` is monospace and [label](url) is a link.
 
 export type OS = "macos" | "linux" | "windows";
@@ -32,7 +32,7 @@ export type FlashStep = {
 };
 
 const RELEASES = "https://github.com/LISTENAI/cskburn/releases";
-const FIRST_FLASH = "https://github.com/jkzh0u/Super62/blob/c62/channels/scripts/c62/FIRST_FLASH.md";
+const FIRST_FLASH = "https://github.com/jkzh0u/Super62/blob/c62/stable/scripts/c62/FIRST_FLASH.md";
 const FIRMWARE = "https://github.com/jkzh0u/Super62/releases/latest";
 
 export const flashingIntro =
@@ -95,7 +95,7 @@ export const flashing: FlashStep[] = [
       {
         type: "code",
         code: `mkdir c62-ws && cd c62-ws
-git clone -b c62/channels https://github.com/jkzh0u/Super62.git
+git clone -b c62/stable https://github.com/jkzh0u/Super62.git
 
 # build the toolchain image: once, and again after an update
 docker build -t openrtx-c62 Super62/scripts/c62
@@ -136,7 +136,7 @@ python3 Super62/scripts/chlist.py --show channels.bin`,
           "`-DC62_TETRA_FOLLOW=OFF` and `-DC62_TETRA_ROAM=OFF` build without call following and cell tracking.",
           "`-DC62_TETRA_SPEECH=OFF` builds without speech.",
           "`-DC62_TETRA_LOG=OFF` builds without the log.",
-          "`-DC62_DMR_VOICE=ON -DC62_DMR_TX=ON` adds DMR voice and DMR transmit. this is the only way to tx on DMR: the voice codec is patented, so the released firmware leaves both out.",
+          "`-DC62_DMR_VOICE=ON -DC62_DMR_TX=ON` adds DMR and NXDN voice and DMR transmit; add `-DC62_NXDN_TX=ON` for NXDN transmit. this is the only way to get them: the voice codec is patented, so the released firmware leaves them out.",
         ],
       },
       {

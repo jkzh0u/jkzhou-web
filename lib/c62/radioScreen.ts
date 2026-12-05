@@ -46,7 +46,7 @@ const METER_H = 23;
 const METER_Y = SCREEN_H - METER_H - 4;
 
 /* Font sizes, as fontSize_t orders them */
-const SIZE: Record<FontKey, number> = { tomThumb: 5, u6: 6, u8: 8, u10: 10, u12: 12, u16: 16, sym8: 8 };
+const SIZE: Record<FontKey, number> = { tomThumb: 5, u6: 6, u8: 8, u9: 9, u10: 10, u12: 12, u16: 16, sym5: 5, sym6: 6, sym8: 8 };
 const BIG_FONTS: FontKey[] = ["u16", "u12", "u10", "u8"];
 
 const SYMBOL_CALL_MADE = 35;

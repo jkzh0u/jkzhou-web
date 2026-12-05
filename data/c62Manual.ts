@@ -1,5 +1,5 @@
 // The C62 firmware's menus and settings, shown at /projects/c62/manual.
-// Taken from the firmware's UI code (Super62, c62/channels branch).
+// Taken from the firmware's UI code (Super62, c62/stable branch).
 // In text, {name} is drawn as a key, e.g. {green} or {0}.
 
 export type ManualTable = {
@@ -51,7 +51,7 @@ export const manual: ManualSection[] = [
         table: {
           columns: ["key", "what it does"],
           rows: [
-            ["{5}", "change mode: FM → M17 → T (TETRA) → D (DMR)"],
+            ["{5}", "change mode: FM → M17 → T (TETRA) → D (DMR) → N (NXDN)"],
             ["{6}", "transmit power"],
             ["{7} / {8}", "brightness down / up"],
             ["{9}", "lock or unlock the keypad"],
@@ -105,7 +105,7 @@ export const manual: ManualSection[] = [
             ["{#}", "next talkgroup filter", "hold this talkgroup: only its calls play. again to release."],
             ["{*}", "previous talkgroup filter", "switch line 1 between the last call and the signal figures"],
             ["{0}", "recent and saved calls", "search for the best signal now"],
-            ["{red}", "search for the best signal", "switch between VFO and your TETRA channels"],
+            ["{red}", "during a call, stop it. otherwise search for the best signal", "switch between VFO and your TETRA channels"],
           ],
         },
       },
@@ -138,6 +138,7 @@ export const manual: ManualSection[] = [
             ["{#}", "show both timeslots, only TS1, or only TS2"],
             ["{*}", "show only the colour code being heard, or any again"],
             ["{0}", "call history"],
+            ["{red}", "stop the call you're hearing"],
           ],
         },
         note: "filters that are hiding calls show in yellow, top left. to set them from the menu: Menu › Settings › DMR.",
@@ -168,8 +169,8 @@ export const manual: ManualSection[] = [
         paragraphs: [
           "the released firmware can't transmit DMR. build the firmware yourself with -DC62_DMR_TX=ON -DC62_DMR_VOICE=ON (without the voice option, the other radio hears silence). see build your own on the [flashing page](/projects/c62/flashing).",
           "it talks radio to radio (simplex), not through a repeater, and always to a talkgroup. it's been tested with a commercial DMR radio, which decodes it.",
-          "PTT transmits on the VFO or on a DMR_CHANNEL from your channel list. CPS_CHANNEL channels are receive only.",
-          { code: "DMR_CHANNEL(\"DMR Simplex\", 441000000, \"\")" },
+          "PTT transmits on the VFO or on a DMR_CHANNEL from your channel list. CPS_CHANNEL channels, and a DMR_CHANNEL ending in RX_ONLY, are receive only.",
+          { code: "DMR_CHANNEL(\"DMR Simplex\", 441000000, \"\")\nDMR_CHANNEL(\"Mall security\", 461287500, \"\", RX_ONLY)" },
           "set it up in Menu › Settings › DMR:",
         ],
         table: {
@@ -179,11 +180,9 @@ export const manual: ManualSection[] = [
             ["Talkgroup", "the talkgroup you call. the other radio must be listening to it."],
             ["TX colour code", "must match the other radio, usually 1."],
             ["Power", "1, 2.5 or 5 W."],
-            ["Talk permit / Roger beep", "tones when you press and release PTT, as in FM."],
-            ["VOX / VOX delay", "talk without pressing PTT, as in FM."],
           ],
         },
-        note: "the radio transmits on any frequency you tune. transmit only where your licence allows.",
+        note: "talk permit, roger beep and VOX are in Menu › Settings › Radio, for every mode. the radio transmits on any frequency you tune. transmit only where your licence allows.",
       },
       {
         id: "dmr-notes",
@@ -191,6 +190,57 @@ export const manual: ManualSection[] = [
         paragraphs: [
           "several repeaters can share a frequency with different colour codes. the colour code filter separates them.",
           "trunked systems (Capacity Plus, Connect Plus, Tier III) move calls to other frequencies, so you only hear what's on the one you're tuned to.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "nxdn",
+    heading: "N: NXDN",
+    pages: [
+      {
+        id: "nxdn-screen",
+        title: "overview",
+        paragraphs: [
+          "receives NXDN48, used by business and rail radio networks (Kenwood NEXEDGE, Icom IDAS). you see who is calling whom. like DMR, voice and transmit need [your own build](#nxdn-tx).",
+          "during a call: the talkgroup or unit being called, large. the unit talking. the RAN (the network's colour code). talk time, or Encrypted (named, not played).",
+          "on a NEXEDGE trunked control channel, line 1 says NXDN CC, and the radio follows each call to its frequency and comes back after. put the system's other frequencies in your channel list too: it learns which is which.",
+          "names come from your channel list, with NXDN_ID:",
+          { code: "NXDN_CHANNEL(\"GO Lakeshore\", 160830000)\nNXDN_ID(100, \"Dispatch\")" },
+        ],
+        table: {
+          columns: ["setting", "Menu › Settings › NXDN"],
+          rows: [
+            ["RAN", "any, or 0 to 63: hide calls on other RANs"],
+            ["Follow calls", "on, or off to stay on the control channel"],
+            ["Encrypted", "show or hide"],
+          ],
+        },
+        note: "{red} stops the call you're hearing. while following, it skips that talkgroup until it goes quiet.",
+      },
+      {
+        id: "nxdn-tx",
+        title: "voice and transmitting (your own build)",
+        paragraphs: [
+          "voice: build with -DC62_DMR_VOICE=ON (the same codec as DMR). transmit: add -DC62_DMR_TX=ON -DC62_NXDN_TX=ON. see build your own on the [flashing page](/projects/c62/flashing).",
+          "PTT sends a group call on the VFO, or on an NXDN_CHANNEL ending in TX. set TX RAN, Talkgroup and Unit ID in Menu › Settings › NXDN.",
+          { code: "NXDN_CHANNEL(\"NXDN Simplex\", 441000000, TX)" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "console",
+    heading: "control from your computer",
+    pages: [
+      {
+        id: "console-listen",
+        title: "the console",
+        paragraphs: [
+          "plug in the programming cable with the radio on (not in burn mode), open the [console](/projects/c62/listen) in Chrome or Edge and press connect.",
+          "you hear the radio live, see the calls, talkgroups and radios it hears, and get a sharp copy of its screen with its keys, so you can use the radio from the page. settings can be changed there too.",
+          "hold to talk (or the space bar) transmits from your computer's microphone in FM.",
+          "nothing leaves your computer.",
         ],
       },
     ],
@@ -206,7 +256,7 @@ export const manual: ManualSection[] = [
           "{0} on the main screen opens the calls. in FM, D and M17 that's the call history, newest first. in T it's the TETRA calls list, with recent and saved calls together.",
           "in the call history, {up} / {down} scroll, {*} / {#} switch between FM, DMR and M17 calls, and {green} plays a call and shows its details. in the details, {up} / {down} go to the newer or older call, {green} plays it again, and {red} goes back.",
           "in the TETRA list, {green} opens a call. on a saved call, {green} plays it, and holding {green} twice deletes the recording.",
-          "Menu › Saved calls has each mode's calls, also when you're in another mode.",
+          "to keep a mode's calls, turn on Save calls in its page of Menu › Settings.",
           "P2 anywhere replays what was just received. the radio keeps the last 30 seconds. the call history is lost at power off, and TETRA's saved calls stay.",
           "DMR replays are silent in the released firmware, because it has no DMR voice.",
         ],

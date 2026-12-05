@@ -23,7 +23,7 @@ import {
   sha256,
 } from "@/lib/c62/firmware";
 
-const LISTS = "https://raw.githubusercontent.com/jkzh0u/Super62/refs/heads/c62/channels/scripts/c62/channels/";
+const LISTS = "https://raw.githubusercontent.com/jkzh0u/Super62/refs/heads/c62/stable/scripts/c62/channels/";
 /** The latest release, and its files, through this site (GitHub's downloads refuse other sites' pages) */
 const RELEASE_API = "/api/c62/release";
 
