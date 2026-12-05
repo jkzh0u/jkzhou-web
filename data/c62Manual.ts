@@ -216,7 +216,7 @@ export const manual: ManualSection[] = [
             ["Encrypted", "show or hide"],
           ],
         },
-        note: "{red} stops the call you're hearing. while following, it skips that talkgroup until it goes quiet.",
+        note: "{#} jumps to the strongest channel of the group you're on (GO, OnQ: the channels whose names start with the same letters), the control channels only if it knows any. {red} stops the call you're hearing; while following, it skips that talkgroup until it goes quiet.",
       },
       {
         id: "nxdn-tx",

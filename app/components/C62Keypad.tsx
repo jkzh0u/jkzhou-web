@@ -75,7 +75,7 @@ function actions(mode: string): Key[] {
       { send: "star", label: "colour code filter" },
     ],
     M: [{ send: "hash", label: "set destination" }],
-    N: [],
+    N: [{ send: "hash", label: "strongest channel" }],
   };
   return [...common, ...(byMode[mode] ?? []), { send: "9", label: "lock keys", long: true }];
 }
