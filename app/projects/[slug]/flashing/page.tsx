@@ -19,7 +19,7 @@ export function generateStaticParams() {
 
 const TITLE = "flashing the C62";
 const DESCRIPTION =
-  "step by step, for macOS, Linux and Windows: install the flashing tool, back up the radio, flash my TETRA firmware and check that it runs.";
+  "back up the C62 and flash Super62 and your channel list from your browser, or step by step with cskburn on macOS, Linux and Windows.";
 
 export async function generateMetadata({
   params,
@@ -59,7 +59,35 @@ export default async function FlashingRoute({ params }: { params: Promise<{ slug
           <InlineText text={flashingNote} />
         </p>
 
-        <InstructionGuide sections={flashingSections} />
+        <section id="browser" className="mt-16 scroll-mt-28">
+          <p className="font-mono text-sm text-neutral-400">the easy way</p>
+          <h2 className="mt-2 text-3xl font-semibold sm:text-4xl">from your browser</h2>
+          <p className="mt-3 max-w-3xl text-lg leading-relaxed text-neutral-600">
+            Chrome or Edge on a computer, over the programming cable. nothing to install. the flasher is in the radio&apos;s
+            console, next to listening: back up the radio, edit your channel list in a table, and write Super62 and the list.
+            help with lists is on the{" "}
+            <Link href={`/projects/${slug}/channels`} className="underline underline-offset-2 hover:text-neutral-950">
+              channel lists
+            </Link>{" "}
+            page.
+          </p>
+          <Link
+            href={`/projects/${slug}/listen#flash`}
+            className="mt-6 inline-block bg-neutral-900 px-5 py-2.5 text-white transition-opacity hover:opacity-80"
+          >
+            open the flasher
+          </Link>
+        </section>
+
+        <section id="cskburn" className="mt-24 scroll-mt-28 border-t border-neutral-900 pt-10">
+          <p className="font-mono text-sm text-neutral-400">or</p>
+          <h2 className="mt-2 text-3xl font-semibold sm:text-4xl">with cskburn</h2>
+          <p className="mt-3 max-w-3xl text-lg leading-relaxed text-neutral-600">
+            step by step from the command line, on macOS, Linux and Windows. about 15 minutes the first time, and the way
+            to build your own firmware.
+          </p>
+          <InstructionGuide sections={flashingSections} />
+        </section>
         <C62PageLinks current="flashing" />
       </div>
     </main>

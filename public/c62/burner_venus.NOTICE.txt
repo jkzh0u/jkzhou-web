@@ -1,0 +1,7 @@
+burner_venus.bin is the CSK6 RAM burner of LISTENAI's cskburn,
+https://github.com/LISTENAI/cskburn (libcskburn_serial/burner_venus.bin,
+commit e00ec4482253), licensed under the Apache License 2.0:
+https://www.apache.org/licenses/LICENSE-2.0
+
+It is used unchanged by the channel list loader at /projects/c62/load,
+which loads it into the radio's RAM, as cskburn does, to write the flash.

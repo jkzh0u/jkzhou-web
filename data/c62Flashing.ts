@@ -36,9 +36,9 @@ const FIRST_FLASH = "https://github.com/jkzh0u/Super62/blob/c62/channels/scripts
 const FIRMWARE = "https://github.com/jkzh0u/Super62/releases/latest";
 
 export const flashingIntro =
-  "step by step, for macOS, Linux and Windows. it takes about 15 minutes the first time.";
+  "from your browser, or step by step with cskburn on macOS, Linux and Windows.";
 
-export const flashingNote = `for a first flash, follow this page to set up and make the backup, then the [first flash checklist](${FIRST_FLASH}), which turns the features on in stages. you flash a channel list with the firmware, so make one first: see [channel lists](/projects/c62/channels).`;
+export const flashingNote = `first flash? back the radio up first, then follow the [first flash checklist](${FIRST_FLASH}), which turns the features on in stages.`;
 
 export const flashing: FlashStep[] = [
   {
@@ -261,6 +261,10 @@ sudo usermod -aG uucp "$USER"      # Arch`,
         type: "p",
         text: "do this before flashing anything. the radio's flash holds calibration made for this unit only, and the backup is the only way back to the stock firmware. it reads the whole 4 MB, which takes a few minutes.",
       },
+      {
+        type: "p",
+        text: "the easy way: the [browser flasher](/projects/c62/listen#flash) backs up to the same file. or with cskburn:",
+      },
       { type: "code", os: ["macos", "linux"], code: "cskburn -s PORT -C 6 -b 115200 -v --read 0x0:0x400000:backup.bin" },
       { type: "code", os: ["windows"], code: ".\\cskburn.exe -s PORT -C 6 -b 115200 -v --read 0x0:0x400000:backup.bin" },
       { type: "p", text: "when it ends, `backup.bin` should be exactly 4,194,304 bytes:" },
@@ -285,6 +289,10 @@ sudo usermod -aG uucp "$USER"      # Arch`,
         type: "code",
         os: ["windows"],
         code: "cp Super62/build_c62/zephyr/{zephyr,dsp_firmware,channels}.bin /mnt/c/c62/",
+      },
+      {
+        type: "p",
+        text: "the easy way: the [browser flasher](/projects/c62/listen#flash) writes the latest release or your `zephyr.bin`, with your channel list. or with cskburn:",
       },
       { type: "p", text: "burn mode again (step 3), then flash all three files together, the channel list included:" },
       {

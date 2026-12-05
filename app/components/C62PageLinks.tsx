@@ -4,8 +4,9 @@ import { ArrowRight } from "lucide-react";
 const PAGES = [
   { id: "project", href: "/projects/c62", title: "the project", text: "what it is, how it works and how to build it" },
   { id: "manual", href: "/projects/c62/manual", title: "manual", text: "every menu and setting, and the screen it's on" },
-  { id: "flashing", href: "/projects/c62/flashing", title: "flashing", text: "back up the radio and flash the firmware" },
+  { id: "flashing", href: "/projects/c62/flashing", title: "flashing", text: "back up and flash, from your browser or with cskburn" },
   { id: "channels", href: "/projects/c62/channels", title: "channel lists", text: "write your own list and put it on the radio" },
+  { id: "listen", href: "/projects/c62/listen", title: "listen", text: "hear the radio, see its calls and flash it, from your computer" },
 ] as const;
 
 /** Links to the other C62 pages, at the foot of each of them */

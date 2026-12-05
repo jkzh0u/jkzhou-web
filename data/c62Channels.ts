@@ -179,6 +179,10 @@ python3 Super62/scripts/chlist.py --show channels.bin`,
         blocks: [
           {
             type: "p",
+            text: "the easy way: the [browser flasher](/projects/c62/listen#flash) in Chrome or Edge. fill in your channels in a table, or open your .h to edit it, save it back as .h, and write it to the radio. no Python or cskburn needed. or with cskburn:",
+          },
+          {
+            type: "p",
             text: "put the radio in burn mode: turn it off, hold the lower side key, turn it on, then let go. the screen stays dark. run this with your cable's port in place of `PORT`:",
           },
           {
