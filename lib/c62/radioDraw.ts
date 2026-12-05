@@ -1,6 +1,6 @@
 // The C62's screen as its drawing calls (Super62 openrtx/src/core/graphics.c,
-// display list), sent over the PC link: drawn here sharp at any size, the
-// text in the radio's own typeface, and exactly as the radio does for tests.
+// display list), sent over the PC link: drawn here exactly as the radio
+// draws it, with its own fonts.
 
 import { RADIO_FONTS, type GfxFont } from "./radioFonts";
 
@@ -9,8 +9,6 @@ export const DRAW_H = 128;
 
 /** The radio's fonts in its order (graphics.c fonts[]): text, then symbols */
 const FONT_KEYS = ["tomThumb", "u6", "u8", "u9", "u10", "u12", "u16", "sym5", "sym6", "sym8"] as const;
-/** Fonts drawn from their glyphs (icons, the tiny one); the others as text */
-const BITMAP_FONTS = new Set([0, 7, 8, 9]);
 
 export type Rgba = [number, number, number, number];
 export type DrawItem =
@@ -180,69 +178,16 @@ export function rasterize(items: DrawItem[]): Uint16Array {
   return fb;
 }
 
-/* ---------- sharp, for the page ---------- */
-
-const css = (c: Rgba) => `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`;
-
-/**
- * The list drawn on a canvas `scale` times the radio's size: shapes on the
- * radio's pixel grid, its text in `family` with the radio's cap height,
- * placed and fitted as the radio placed it; icons from the radio's glyphs.
- */
-export function drawSharp(ctx: CanvasRenderingContext2D, items: DrawItem[], scale: number, family: string) {
-  const S = scale;
-  ctx.save();
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, DRAW_W * S, DRAW_H * S);
-  // Measured each time: the typeface may still be loading at first
-  ctx.font = `100px ${family}`;
-  const ratio = ctx.measureText("H").actualBoundingBoxAscent / 100 || 0.7;
-  for (const it of items) {
-    ctx.fillStyle = ctx.strokeStyle = css(it.c);
-    if (it.k === "rect") {
-      if (it.w <= 0 || it.h <= 0) continue;
-      if (it.fill || it.w <= 2 || it.h <= 2) ctx.fillRect(it.x * S, it.y * S, it.w * S, it.h * S);
-      else {
-        ctx.lineWidth = S;
-        ctx.strokeRect((it.x + 0.5) * S, (it.y + 0.5) * S, (it.w - 1) * S, (it.h - 1) * S);
-      }
-    } else if (it.k === "pixels") {
-      ctx.fillRect(it.x * S, it.y * S, it.n * S, S);
-    } else if (it.k === "line") {
-      ctx.lineWidth = S;
-      ctx.lineCap = "square";
-      ctx.beginPath();
-      ctx.moveTo((it.x0 + 0.5) * S, (it.y0 + 0.5) * S);
-      ctx.lineTo((it.x1 + 0.5) * S, (it.y1 + 0.5) * S);
-      ctx.stroke();
-    } else if (it.k === "circle") {
-      ctx.lineWidth = S;
-      ctx.beginPath();
-      ctx.arc((it.x + 0.5) * S, (it.y + 0.5) * S, it.r * S, 0, 2 * Math.PI);
-      ctx.stroke();
-    } else {
-      ctx.save();
-      const top = Math.max(it.clipTop, 0), bot = Math.min(it.clipBot, DRAW_H - 1);
-      ctx.beginPath();
-      ctx.rect(0, top * S, Math.min(it.maxX, DRAW_W) * S, (bot - top + 1) * S);
-      ctx.clip();
-      const f = font(it.font);
-      if (BITMAP_FONTS.has(it.font)) {
-        let x = it.x;
-        for (const ch of it.text) x += glyphPixels(f, ch.charCodeAt(0), x, it.y, (px, py) => ctx.fillRect(px * S, py * S, S, S));
-      } else {
-        // The radio's cap height: its "H"
-        const g = ("H".charCodeAt(0) - f.first) * 6;
-        const cap = f.glyphs[g + 2];
-        ctx.font = `${(cap * S) / ratio}px ${family}`;
-        ctx.textBaseline = "alphabetic";
-        const room = it.w * S;
-        const width = Math.min(ctx.measureText(it.text).width, room);
-        const x = it.align === 1 ? it.x * S + (room - width) / 2 : it.align === 2 ? it.x * S + room - width : it.x * S;
-        ctx.fillText(it.text, x, it.y * S, room);
-      }
-      ctx.restore();
-    }
+/** The list drawn as the radio's screen, as RGBA for a canvas */
+export function rasterizeRgba(items: DrawItem[]): Uint8ClampedArray {
+  const fb = rasterize(items);
+  const out = new Uint8ClampedArray(fb.length * 4);
+  for (let i = 0; i < fb.length; i++) {
+    const r = (fb[i] >> 11) & 31, g = (fb[i] >> 5) & 63, b = fb[i] & 31;
+    out[4 * i] = (r << 3) | (r >> 2);
+    out[4 * i + 1] = (g << 2) | (g >> 4);
+    out[4 * i + 2] = (b << 3) | (b >> 2);
+    out[4 * i + 3] = 255;
   }
-  ctx.restore();
+  return out;
 }

@@ -238,7 +238,7 @@ export const manual: ManualSection[] = [
         title: "the console",
         paragraphs: [
           "plug in the programming cable with the radio on (not in burn mode), open the [console](/projects/c62/listen) in Chrome or Edge and press connect.",
-          "you hear the radio live, see the calls, talkgroups and radios it hears, and get a sharp copy of its screen with its keys, so you can use the radio from the page. settings can be changed there too.",
+          "you hear the radio live, see the calls, talkgroups and radios it hears, and get an exact copy of its screen with its keys, so you can use the radio from the page. settings can be changed there too.",
           "hold to talk (or the space bar) transmits from your computer's microphone in FM.",
           "nothing leaves your computer.",
         ],

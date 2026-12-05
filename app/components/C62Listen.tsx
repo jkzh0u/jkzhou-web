@@ -25,8 +25,7 @@ import {
 import { explainSerialError, webSerial, type SerialPortLike } from "@/lib/c62/cskburn";
 import { LINK_RATE, LinkParser, wavFile, type LinkEvent } from "@/lib/c62/pclink";
 import { Gfx, SCREEN_H, SCREEN_W, drawScreen, type ScreenData } from "@/lib/c62/radioScreen";
-import { drawSharp, type DrawItem } from "@/lib/c62/radioDraw";
-import { Ubuntu } from "next/font/google";
+import { rasterizeRgba, type DrawItem } from "@/lib/c62/radioDraw";
 import type { FromWorker, ToWorker, TranscribeModel } from "@/lib/c62/transcribe.worker";
 import C62Loader from "./C62Loader";
 import { cn } from "@/lib/utils";
@@ -234,8 +233,6 @@ function Waveform({ peaks, progress }: { peaks: Float32Array; progress: number }
  * The radio's own screen, as it sends it (screen packets): its pixels, kept
  * here row by row; listeners redraw as rows come
  */
-/** The radio's typeface, for the text of its screen */
-const ubuntu = Ubuntu({ weight: "400", subsets: ["latin"] });
 /** The screen canvas: this many times the radio's 160 x 128 */
 const SCREEN_SCALE = 6;
 
@@ -279,7 +276,7 @@ function RadioScreen({ data, off, mirror }: { data: ScreenData; off: boolean; mi
     const pixels = mirror.whole && mirror.width === SCREEN_W && mirror.height === SCREEN_H && now - mirror.at < MIRROR_STALE_MS;
     const items = mirror.items && now - mirror.itemsAt < MIRROR_STALE_MS;
     if (items && (!pixels || mirror.itemsAt >= mirror.at)) {
-      drawSharp(ctx, mirror.items!, SCREEN_SCALE, ubuntu.style.fontFamily);
+      putPixels(ctx, rasterizeRgba(mirror.items!));
       return true;
     }
     if (pixels) {
@@ -297,12 +294,6 @@ function RadioScreen({ data, off, mirror }: { data: ScreenData; off: boolean; mi
     else drawScreen(g, data);
     putPixels(ctx, g.data);
   });
-  // Once the typeface has loaded: drawn again with it
-  useEffect(() => {
-    void document.fonts.load(`20px ${ubuntu.style.fontFamily}`).then(() => {
-      if (!off) drawMirror();
-    });
-  }, [off, drawMirror]);
   useEffect(() => {
     const redraw = () => {
       if (!off) drawMirror();
