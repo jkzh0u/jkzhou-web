@@ -51,7 +51,7 @@ export const manual: ManualSection[] = [
         table: {
           columns: ["key", "what it does"],
           rows: [
-            ["{5}", "change mode: FM → M17 → T (TETRA) → D (DMR) → N (NXDN)"],
+            ["{5}", "change mode: FM → M17 → T (TETRA) → D (DMR) → N (NXDN) → P (P25)"],
             ["{6}", "transmit power"],
             ["{7} / {8}", "brightness down / up"],
             ["{9}", "lock or unlock the keypad"],
@@ -83,7 +83,7 @@ export const manual: ManualSection[] = [
           "{red} switches between VFO and your FM channels.",
           "{0} opens the call history: what was heard, newest first. in memory mode, once you've typed a first digit, {0} is a digit, so you can still go to channel 10.",
           "long {0} scans: your channels in memory mode, or the band in VFO mode. set the squelch above off first, or it stops on the first channel. {up} / {down} change direction, PTT talks on the channel it stopped on, and any other key stops it.",
-          "long {*} is fast copy: key up another radio right next to this one. the C62 shows its frequency and tone, and {green} keeps them.",
+          "long {*} is fast copy: key up another radio right next to this one. the C62 shows its frequency and tone, and {green} keeps them. it works in D, N and P too, for the frequency only.",
           "side key + {0} opens the spectrum view.",
           "the frequency (the channel name in memory mode) turns green when the squelch opens and red while you transmit. line 1 shows the bandwidth, tones, repeater shift and power. Receiving S9 under the frequency shows signal strength while the squelch is open.",
           "SIG is the signal, with an amber tick where the squelch opens. SQL is your squelch setting, and shows MIC while you transmit.",
@@ -105,7 +105,7 @@ export const manual: ManualSection[] = [
             ["{#}", "next talkgroup filter", "hold this talkgroup: only its calls play. again to release."],
             ["{*}", "previous talkgroup filter", "switch line 1 between the last call and the signal figures"],
             ["{0}", "recent and saved calls", "search for the best signal now"],
-            ["{red}", "during a call, stop it. otherwise search for the best signal", "switch between VFO and your TETRA channels"],
+            ["{red}", "during a call, stop it (its talkgroup stays quiet until it ends). otherwise close a message or notice on the screen, or with none, search for the best signal", "switch between VFO and your TETRA channels"],
           ],
         },
       },
@@ -139,6 +139,7 @@ export const manual: ManualSection[] = [
             ["{*}", "show only the colour code being heard, or any again"],
             ["{0}", "call history"],
             ["{red}", "stop the call you're hearing"],
+            ["long {*}", "fast copy: key up a radio next to this one, and {green} puts its frequency in the DMR VFO"],
           ],
         },
         note: "filters that are hiding calls show in yellow, top left. to set them from the menu: Menu › Settings › DMR.",
@@ -204,7 +205,9 @@ export const manual: ManualSection[] = [
         paragraphs: [
           "receives NXDN48, used by business and rail radio networks (Kenwood NEXEDGE, Icom IDAS). you see who is calling whom. like DMR, voice and transmit need [your own build](#nxdn-tx).",
           "during a call: the talkgroup or unit being called, large. the unit talking. the RAN (the network's colour code). talk time, or Encrypted (named, not played).",
-          "on a NEXEDGE trunked control channel, line 1 says NXDN CC, and the radio follows each call to its frequency and comes back after. put the system's other frequencies in your channel list too: it learns which is which.",
+          "on a NEXEDGE trunked control channel, line 1 says NXDN CC, and the radio follows each call to its frequency and comes back after. put the system's other frequencies in your channel list too: it learns which is which, and remembers it after you switch off.",
+          "a system with several sites (like OnQ): mark each site's control channels CC and its traffic channels TRUNK, the CC lines first. the radio then roams to the strongest site by itself when the one it's on fades. long {0} on a control channel searches now.",
+          { code: "NXDN_CHANNEL(\"OnQ CNT CC1\", 422200000, CC)\nNXDN_CHANNEL(\"OnQ CNT 1\", 422206250, TRUNK)" },
           "names come from your channel list, with NXDN_ID:",
           { code: "NXDN_CHANNEL(\"GO Lakeshore\", 160830000)\nNXDN_ID(100, \"Dispatch\")" },
         ],
@@ -216,7 +219,7 @@ export const manual: ManualSection[] = [
             ["Encrypted", "show or hide"],
           ],
         },
-        note: "{#} jumps to the strongest channel of the group you're on (GO, OnQ: the channels whose names start with the same letters), the control channels only if it knows any. {red} stops the call you're hearing; while following, it skips that talkgroup until it goes quiet.",
+        note: "{#} / {*} step through the talkgroup filters that have NXDN talkgroups in them. long {#} jumps to the strongest channel of the group you're on (GO, OnQ: the channels whose names start with the same letters). long {*} is fast copy. {red} stops the call you're hearing; while following, it skips that talkgroup until it goes quiet.",
       },
       {
         id: "nxdn-tx",
@@ -225,6 +228,60 @@ export const manual: ManualSection[] = [
           "voice: build with -DC62_DMR_VOICE=ON (the same codec as DMR). transmit: add -DC62_DMR_TX=ON -DC62_NXDN_TX=ON. see build your own on the [flashing page](/projects/c62/flashing).",
           "PTT sends a group call on the VFO, or on an NXDN_CHANNEL ending in TX. set TX RAN, Talkgroup and Unit ID in Menu › Settings › NXDN.",
           { code: "NXDN_CHANNEL(\"NXDN Simplex\", 441000000, TX)" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "p25",
+    heading: "P: P25",
+    pages: [
+      {
+        id: "p25-screen",
+        title: "overview (receive only)",
+        paragraphs: [
+          "receives P25, used by public safety, transit and utility networks, such as Metrolinx GO. Phase 1 on conventional channels and trunked control channels, and Phase 2 (two calls per frequency) on trunked voice channels. you see who is calling whom. voice needs [your own build](#p25-voice).",
+          "during a call: the talkgroup, large. the unit talking. the NAC (the network's access code). talk time, or Encrypted (named, not played).",
+          "on a trunked control channel, line 2 says P25 trunked, with Ph2 if the site has Phase 2. the radio follows each call to its voice channel and comes back when it ends. the system sends its own channel plan, so you only need the control channels in your list.",
+          "a Phase 2 call shows Ph2 TS1 or TS2 and its frequency on line 3. the talker updates mid-call, and a call to a higher priority talkgroup takes over.",
+          "names, priorities and filters come from your channel list, with P25_TG:",
+          { code: "P25_CHANNEL(\"GO P25 CC1\", 410212500)\nP25_TG(102, \"GO Bus West\")\nP25_TG(114, \"GO Emergency\", P25_PRIORITY(15))\nP25_TG(301, \"GO TS OPS 1\", P25_ENC)\nP25_TG(500, \"Test\", P25_SKIP)" },
+          "P25_PRIORITY(n) goes from 1 (lowest) to 15. P25_ENC marks a talkgroup you know is encrypted. P25_SKIP is never followed. TF(...) puts it in a talkgroup filter, as for TETRA.",
+        ],
+        table: {
+          columns: ["key", "does"],
+          rows: [
+            ["{#} / {*}", "next / previous talkgroup filter, of those with P25 talkgroups in them"],
+            ["{red}", "stop the call and skip its talkgroup until it goes quiet. with no call, close the notice of a Phase 2 call not followed"],
+            ["long {0}", "on a control channel: search the sites for the strongest now"],
+            ["long {*}", "fast copy: key up a radio next to this one, and {green} puts its frequency in the P25 VFO"],
+            ["{0}", "call history"],
+          ],
+        },
+      },
+      {
+        id: "p25-settings",
+        title: "settings and roaming",
+        paragraphs: [
+          "when the control channel fades or is lost, the radio measures the neighbour sites the system announces, then your list's other P25 channels, and moves to the strongest. during a long {0} search the top bar shows SCAN, and then the screen shows Roamed with the channel it moved to. it only roams once it has heard a control channel, never off a conventional one.",
+          "the C62 only receives up to about 574 MHz, so 700 and 800 MHz P25 systems are out of reach. use an RTL-SDR for those.",
+        ],
+        table: {
+          columns: ["setting", "Menu › Settings › P25"],
+          rows: [
+            ["Follow calls", "on, or off to stay on the control channel"],
+            ["Encrypted", "show or hide"],
+            ["Talkgroups", "all, or listed: only the talkgroups in your list (and not P25_SKIP) are followed"],
+            ["Save calls", "keep the calls heard. Phase 2 calls only"],
+          ],
+        },
+      },
+      {
+        id: "p25-voice",
+        title: "voice (your own build)",
+        paragraphs: [
+          "the released firmware shows P25 calls but plays them silent: the voice codec is left out with DMR's. build with -DC62_DMR_VOICE=ON to hear them. see build your own on the [flashing page](/projects/c62/flashing).",
+          "P mode can't transmit.",
         ],
       },
     ],
@@ -273,6 +330,7 @@ export const manual: ManualSection[] = [
         paragraphs: [
           "the radio remembers your frequency, mode and settings about 5 seconds after you change them. if you switch off sooner, the change is lost.",
           "it always starts in VFO mode, on the frequency you were last on.",
+          "modes you don't use can be turned off in Menu › Settings › Radio. side key + {5}, scan and the saved calls skip them. FM is always on.",
           "the volume knob sets volume in hardware, so there's no on-screen volume bar.",
         ],
       },

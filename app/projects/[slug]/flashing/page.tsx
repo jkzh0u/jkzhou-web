@@ -64,19 +64,27 @@ export default async function FlashingRoute({ params }: { params: Promise<{ slug
           <h2 className="mt-2 text-3xl font-semibold sm:text-4xl">from your browser</h2>
           <p className="mt-3 max-w-3xl text-lg leading-relaxed text-neutral-600">
             Chrome or Edge on a computer, over the programming cable. nothing to install. the flasher is in the radio&apos;s
-            console, next to listening: back up the radio, edit your channel list in a table, and write Super62 and the list.
-            help with lists is on the{" "}
+            console, next to listening, on two pages: one backs up the radio and writes Super62, the other edits your
+            channel list in a table and writes it. help with lists is on the{" "}
             <Link href={`/projects/${slug}/channels`} className="underline underline-offset-2 hover:text-neutral-950">
               channel lists
             </Link>{" "}
             page.
           </p>
-          <Link
-            href={`/projects/${slug}/listen#flash`}
-            className="mt-6 inline-block bg-neutral-900 px-5 py-2.5 text-white transition-opacity hover:opacity-80"
-          >
-            open the flasher
-          </Link>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <Link
+              href={`/projects/${slug}/listen#firmware`}
+              className="inline-block bg-neutral-900 px-5 py-2.5 text-white transition-opacity hover:opacity-80"
+            >
+              flash the firmware
+            </Link>
+            <Link
+              href={`/projects/${slug}/listen#channels`}
+              className="inline-block border border-neutral-900 px-5 py-2.5 text-neutral-900 transition-opacity hover:opacity-70"
+            >
+              write a channel list
+            </Link>
+          </div>
         </section>
 
         <section id="cskburn" className="mt-24 scroll-mt-28 border-t border-neutral-900 pt-10">

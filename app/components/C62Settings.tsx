@@ -54,6 +54,11 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "voxd", label: "VOX delay", kind: "options", options: voxDelay },
       { key: "scanr", label: "scan resume", kind: "options", options: [[0, "carrier"], [1, "time"], [2, "stop"]] },
       { key: "scanall", label: "scan", kind: "options", options: [[0, "this mode"], [1, "all modes"]] },
+      { key: "mon", label: "M17 mode", kind: "on" },
+      { key: "ton", label: "TETRA mode", kind: "on" },
+      { key: "don", label: "DMR mode", kind: "on" },
+      { key: "non", label: "NXDN mode", kind: "on" },
+      { key: "pon", label: "P25 mode", kind: "on" },
     ],
   },
   {
@@ -109,6 +114,15 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "ntxtg", label: "talkgroup", kind: "number", min: 0, max: 65535, hint: "0: talkgroup 1" },
       { key: "ntxid", label: "unit ID", kind: "number", min: 0, max: 65535, hint: "0: unit 1" },
       { key: "nsave", label: "save calls", kind: "on" },
+    ],
+  },
+  {
+    title: "P25",
+    items: [
+      { key: "pfol", label: "follow calls", kind: "on" },
+      { key: "phide", label: "hide encrypted", kind: "on" },
+      { key: "plist", label: "talkgroups", kind: "options", options: [[0, "all"], [1, "listed"]] },
+      { key: "psave", label: "save calls", kind: "on" },
     ],
   },
   {

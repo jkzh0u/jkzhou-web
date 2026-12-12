@@ -16,7 +16,7 @@ import {
   TF_SAVE,
 } from "./chlist";
 
-export const MODES = ["FM", "DMR", "M17", "TETRA", "NXDN"] as const;
+export const MODES = ["FM", "DMR", "M17", "TETRA", "NXDN", "P25"] as const;
 export type Mode = (typeof MODES)[number];
 
 export type Channel = {
@@ -36,6 +36,8 @@ export type Channel = {
   cps: boolean;
   /** DMR: Enhanced Privacy key, hex */
   key: string;
+  /** NXDN: a trunked system's control channel (CC) or traffic channel (TRUNK) */
+  trunk: "" | "CC" | "TRUNK";
 };
 
 export type Flags = {
@@ -53,6 +55,10 @@ export type Talkgroup = { ssi: number; name: string; flags: Flags };
 export type Range = { first: number; last: number; format: string; base: number; flags: Flags };
 export type Area = { la: number; name: string };
 export type DmrName = { id: number; name: string };
+/** An NXDN talkgroup or unit (NXDN_ID); tf: its filters as written, kept */
+export type NxdnName = DmrName & { tf?: string };
+/** A P25 talkgroup (P25_TG): its name, and how a trunked system follows it */
+export type P25Talkgroup = { id: number; name: string; priority: number; skip: boolean; enc: boolean; tf?: string };
 
 export type ChannelList = {
   channels: Channel[];
@@ -62,7 +68,9 @@ export type ChannelList = {
   areas: Area[];
   dmrNames: DmrName[];
   /** NXDN talkgroup and unit names (NXDN_ID) */
-  nxdnNames: DmrName[];
+  nxdnNames: NxdnName[];
+  /** P25 talkgroup names and flags (P25_TG) */
+  p25Talkgroups: P25Talkgroup[];
 };
 
 export const emptyList = (): ChannelList => ({
@@ -73,6 +81,7 @@ export const emptyList = (): ChannelList => ({
   areas: [],
   dmrNames: [],
   nxdnNames: [],
+  p25Talkgroups: [],
 });
 
 export const newChannel = (mode: Mode = "FM"): Channel => ({
@@ -86,6 +95,7 @@ export const newChannel = (mode: Mode = "FM"): Channel => ({
   dmrTx: false,
   cps: false,
   key: "",
+  trunk: "",
 });
 
 export const noFlags = (): Flags => ({ every: false, filters: [], alarm: false, save: false, priority: 0 });
@@ -96,6 +106,7 @@ const MODE_OF: Record<number, Mode> = {
   [OPMODES.OPMODE_M17]: "M17",
   [OPMODES.OPMODE_TETRA]: "TETRA",
   [OPMODES.OPMODE_NXDN]: "NXDN",
+  [OPMODES.OPMODE_P25]: "P25",
 };
 
 const ascii = (b: Uint8Array) => String.fromCharCode(...b);
@@ -181,8 +192,17 @@ export function readList(text: string): ChannelList {
       const rxOnly = args.length === 4 && args[3].trim() === "RX_ONLY";
       list.channels.push({ ...newChannel("DMR"), name: s(0), rx: n(args[1], line), dmrTx: !rxOnly, key: s(2) });
     } else if (name === "NXDN_CHANNEL") {
-      const tx = args.length === 3 && args[2].trim() === "TX";
-      list.channels.push({ ...newChannel("NXDN"), name: s(0), rx: n(args[1], line), width: 12500, dmrTx: tx });
+      const word = args.length === 3 ? args[2].trim() : "";
+      list.channels.push({
+        ...newChannel("NXDN"),
+        name: s(0),
+        rx: n(args[1], line),
+        width: 12500,
+        dmrTx: word === "TX",
+        trunk: word === "CC" || word === "TRUNK" ? word : "",
+      });
+    } else if (name === "P25_CHANNEL") {
+      list.channels.push({ ...newChannel("P25"), name: s(0), rx: n(args[1], line), width: 12500 });
     } else if (name === "TETRA_ID") {
       list.talkgroups.push({
         ssi: n(args[0], line),
@@ -202,7 +222,23 @@ export function readList(text: string): ChannelList {
     } else if (name === "DMR_ID") {
       list.dmrNames.push({ id: n(args[0], line), name: s(1) });
     } else if (name === "NXDN_ID") {
-      list.nxdnNames.push({ id: n(args[0], line), name: s(1) });
+      list.nxdnNames.push({ id: n(args[0], line), name: s(1), tf: args.length === 3 ? args[2].trim() : undefined });
+    } else if (name === "P25_TG") {
+      const flags = args.length === 3 ? args[2] : "";
+      const prio = /P25_PRIORITY\s*\(\s*(\w+)\s*\)/.exec(flags);
+      list.p25Talkgroups.push({
+        id: n(args[0], line),
+        name: s(1),
+        priority: prio ? Number(prio[1]) : 0,
+        skip: /\bP25_SKIP\b/.test(flags),
+        enc: /\bP25_ENC\b/.test(flags),
+        tf:
+          flags
+            .split("|")
+            .map((f) => f.trim())
+            .filter((f) => /^TF\s*\(\s*\w+\s*\)$|^TF_EVERY$/.test(f))
+            .join(" | ") || undefined,
+      });
     }
   }
   return list;
@@ -227,8 +263,9 @@ function writeChannel(c: Channel): string {
   if (c.mode === "DMR" || c.mode === "NXDN") {
     if (c.cps && !c.dmrTx && !c.key) return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
     if (c.mode === "DMR") return `DMR_CHANNEL(${name}, ${c.rx}, ${quote(c.key)}${c.dmrTx ? "" : ", RX_ONLY"})`;
-    return `NXDN_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : ""})`;
+    return `NXDN_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : c.trunk ? `, ${c.trunk}` : ""})`;
   }
+  if (c.mode === "P25" && !c.cps) return `P25_CHANNEL(${name}, ${c.rx})`;
   return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
 }
 
@@ -246,7 +283,14 @@ export function writeList(list: ChannelList): string {
   const known = new Set(list.filters.map((f) => f.id));
   section("Channels, in memory mode order", list.channels.map(writeChannel));
   section("DMR names for talkgroups and radio IDs", list.dmrNames.map((d) => `DMR_ID(${d.id}, ${quote(d.name)})`));
-  section("NXDN names for talkgroups and units", list.nxdnNames.map((d) => `NXDN_ID(${d.id}, ${quote(d.name)})`));
+  section("NXDN names for talkgroups and units", list.nxdnNames.map((d) => `NXDN_ID(${d.id}, ${quote(d.name)}${d.tf ? `, ${d.tf}` : ""})`));
+  section(
+    "P25 talkgroups: names, and how a trunked system follows them",
+    list.p25Talkgroups.map((t) => {
+      const flags = [t.priority ? `P25_PRIORITY(${t.priority})` : "", t.enc ? "P25_ENC" : "", t.skip ? "P25_SKIP" : "", t.tf ?? ""].filter(Boolean);
+      return `P25_TG(${t.id}, ${quote(t.name)}${flags.length ? `, ${flags.join(" | ")}` : ""})`;
+    }),
+  );
   section("TETRA talkgroup filters, in the order # and * go through them", list.filters.map((f) => `TETRA_FILTER(${f.id}, ${quote(f.name)})`));
   section(
     "TETRA names: SSI, name, filters and flags",

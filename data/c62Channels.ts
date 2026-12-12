@@ -189,7 +189,7 @@ python3 Super62/scripts/chlist.py --show channels.bin`,
         blocks: [
           {
             type: "p",
-            text: "the easy way: the [browser flasher](/projects/c62/listen#flash) in Chrome or Edge. fill in your channels in a table, or open your .h to edit it, save it back as .h, and write it to the radio. no Python or cskburn needed. or with cskburn:",
+            text: "the easy way: the [browser flasher](/projects/c62/listen#channels) in Chrome or Edge. fill in your channels in a table, or open your .h to edit it, save it back as .h, and write it to the radio. no Python or cskburn needed. or with cskburn:",
           },
           {
             type: "p",

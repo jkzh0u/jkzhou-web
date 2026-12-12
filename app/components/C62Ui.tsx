@@ -32,23 +32,41 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
 export function Card({
   title,
   description,
+  action,
+  step,
   children,
   className = "",
+  bodyClassName = "",
 }: {
   title?: string;
   description?: string;
+  /** Buttons on the right of the title bar */
+  action?: ReactNode;
+  /** A number before the title, for the steps of a job */
+  step?: number;
   children: ReactNode;
   className?: string;
+  bodyClassName?: string;
 }) {
   return (
-    <UiCard className={cn("gap-0 rounded-xl border py-0 text-sm shadow-sm ring-0", className)}>
+    <UiCard className={cn("gap-0 overflow-hidden rounded-lg border bg-card/60 py-0 text-sm shadow-none ring-0", className)}>
       {title && (
-        <CardHeader className="gap-1.5 px-5 pt-5 pb-3">
-          <CardTitle className="text-sm leading-none font-semibold text-foreground">{title}</CardTitle>
-          {description && <p className="text-sm text-muted-foreground">{description}</p>}
+        <CardHeader className="flex flex-row flex-wrap items-center gap-x-4 gap-y-2 border-b bg-muted/30 px-5 py-3">
+          <div className="min-w-0 flex-1">
+            <CardTitle className="flex items-center gap-2.5 text-sm leading-none font-semibold text-foreground">
+              {step !== undefined && (
+                <span className="grid size-5 shrink-0 place-items-center rounded-full bg-sky-500/15 font-mono text-[11px] text-sky-300">
+                  {step}
+                </span>
+              )}
+              {title}
+            </CardTitle>
+            {description && <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{description}</p>}
+          </div>
+          {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
         </CardHeader>
       )}
-      <CardContent className={cn("px-5 pb-5", !title && "pt-5")}>{children}</CardContent>
+      <CardContent className={cn("px-5 py-4", bodyClassName)}>{children}</CardContent>
     </UiCard>
   );
 }
@@ -56,6 +74,9 @@ export function Card({
 export const BTN = cn(buttonVariants({ variant: "outline" }), "h-8 cursor-pointer gap-1.5 px-3 text-sm");
 /** The classic shadcn sizes, as the console was designed */
 export const BTN_MAIN = "h-9 cursor-pointer px-4 text-sm";
+/** The one main action of a view: connect, write */
+export const BTN_PRIMARY =
+  "h-9 cursor-pointer bg-sky-500 px-4 text-sm font-medium text-sky-950 hover:bg-sky-400 disabled:bg-muted disabled:text-muted-foreground";
 export const TH = "h-10 px-3 text-left align-middle text-sm font-medium text-muted-foreground";
 export const TD = "px-3 py-2.5 align-middle";
 /** shadcn's Input look, for native selects and inputs alike */

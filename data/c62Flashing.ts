@@ -263,7 +263,7 @@ sudo usermod -aG uucp "$USER"      # Arch`,
       },
       {
         type: "p",
-        text: "the easy way: the [browser flasher](/projects/c62/listen#flash) backs up to the same file. or with cskburn:",
+        text: "the easy way: the [browser flasher](/projects/c62/listen#firmware) backs up to the same file. or with cskburn:",
       },
       { type: "code", os: ["macos", "linux"], code: "cskburn -s PORT -C 6 -b 115200 -v --read 0x0:0x400000:backup.bin" },
       { type: "code", os: ["windows"], code: ".\\cskburn.exe -s PORT -C 6 -b 115200 -v --read 0x0:0x400000:backup.bin" },
@@ -292,7 +292,7 @@ sudo usermod -aG uucp "$USER"      # Arch`,
       },
       {
         type: "p",
-        text: "the easy way: the [browser flasher](/projects/c62/listen#flash) writes the latest release or your `zephyr.bin`, with your channel list. or with cskburn:",
+        text: "the easy way: the [browser flasher](/projects/c62/listen#firmware) writes the latest release or your `zephyr.bin`. your channel list has [its own page](/projects/c62/listen#channels). or with cskburn:",
       },
       { type: "p", text: "burn mode again (step 3), then flash all three files together, the channel list included:" },
       {

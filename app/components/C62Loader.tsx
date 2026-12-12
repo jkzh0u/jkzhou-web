@@ -6,7 +6,7 @@ import { buildChannelList, checkImage, ListError, type BuildResult } from "@/lib
 import { BurnError, CskBurner, explainSerialError, webSerial } from "@/lib/c62/cskburn";
 import { emptyList, readList, writeList, type ChannelList } from "@/lib/c62/chlistModel";
 import C62ListEditor, { listProblems } from "./C62ListEditor";
-import { BTN, BTN_MAIN, Badge, Card, INPUT, Segmented, Toggle } from "./C62Ui";
+import { BTN, BTN_MAIN, BTN_PRIMARY, Badge, Card, INPUT, Segmented, Toggle } from "./C62Ui";
 import { Button } from "@/app/components/ui/button";
 import { Progress } from "@/app/components/ui/progress";
 import { Separator } from "@/app/components/ui/separator";
@@ -42,14 +42,15 @@ function summarize(r: BuildResult): Ready {
     .join(", ");
   const extra = [
     r.talkgroups ? `${r.talkgroups} TETRA names` : "",
-    r.dmrNames ? `${r.dmrNames} DMR and NXDN names` : "",
+    r.dmrNames ? `${r.dmrNames} DMR, NXDN and P25 names` : "",
   ].filter(Boolean);
   return {
     image: r.image,
     summary: `${r.channels} channels${modes ? ` (${modes})` : ""}${extra.length ? `, ${extra.join(", ")}` : ""}. ${r.image.length} bytes.`,
-    warning: r.skippedNxdn
-      ? `${r.skippedNxdn} NXDN channels left out: the released firmware has no NXDN mode.`
-      : undefined,
+    warning:
+      r.skippedNxdn || r.skippedP25
+        ? `${[r.skippedNxdn ? `${r.skippedNxdn} NXDN` : "", r.skippedP25 ? `${r.skippedP25} P25` : ""].filter(Boolean).join(" and ")} channels left out: the released firmware has no NXDN or P25 mode.`
+        : undefined,
   };
 }
 
@@ -63,7 +64,11 @@ function minutes(ms: number): string {
   return m < 1 ? "less than a minute" : m === 1 ? "about a minute" : `about ${m} minutes`;
 }
 
-export default function C62Loader() {
+/** Which page of the flasher: the firmware, or the channel list */
+export type LoaderPart = "firmware" | "channels";
+
+export default function C62Loader({ part }: { part: LoaderPart }) {
+  const fwPage = part === "firmware";
   const [supported, setSupported] = useState<boolean | null>(null);
 
   const [fwSource, setFwSource] = useState<FirmwareSource>("none");
@@ -83,7 +88,7 @@ export default function C62Loader() {
   const [listName, setListName] = useState("channels");
   /** The opened file had comments, which the table doesn't keep */
   const [hadComments, setHadComments] = useState(false);
-  const [nxdn, setNxdn] = useState(false);
+  const [nxdn, setNxdn] = useState(true);
   const [ready, setReady] = useState<Ready | null>(null);
   /** Write the list along (on once there is one) */
   const [listOn, setListOn] = useState(true);
@@ -279,9 +284,10 @@ export default function C62Loader() {
     setStep("idle");
   };
 
-  const withFirmware = fwSource !== "none";
+  // Each page writes its own part: the firmware, or the channel list
+  const withFirmware = fwPage && fwSource !== "none";
   const fwReady = !withFirmware || firmware !== null;
-  const listGoes = ready !== null && listOn;
+  const listGoes = !fwPage && ready !== null && listOn;
   const nothing = !withFirmware && !listGoes;
   // A channel list alone can always be written again: only a firmware waits for the backup
   const canWrite = !busy && !fwLoading && fwReady && !nothing && (!listOn || !error) && (!withFirmware || backedUp);
@@ -344,7 +350,7 @@ export default function C62Loader() {
       parts = [];
       if (withFirmware && writeDsp)
         parts.push({ name: "the DSP firmware", addr: DSP_ADDR, data: await releaseFile("dsp_firmware.bin") });
-      if (ready && listOn) parts.push({ name: "the channel list", addr: CHANNELS_ADDR, data: ready.image });
+      if (listGoes && ready) parts.push({ name: "the channel list", addr: CHANNELS_ADDR, data: ready.image });
       if (withFirmware && firmware) parts.push({ name: "the firmware", addr: FIRMWARE_ADDR, data: firmware.image });
     } catch (e) {
       setJob("write");
@@ -411,19 +417,13 @@ export default function C62Loader() {
   }
 
   const percent = Math.round((step === "done" ? 1 : busy ? progress : 0) * 100);
-  const writeLabel =
-    busy && job === "write"
-      ? "writing..."
-      : withFirmware && listGoes
-        ? "write firmware and list"
-        : withFirmware
-          ? "write the firmware"
-          : "write the channel list";
+  const writeLabel = busy && job === "write" ? "writing..." : fwPage ? "write the firmware" : "write the channel list";
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] dark:[color-scheme:dark] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
       <div className="min-w-0 space-y-6">
-        <Card title="burn mode" description="first, every time">
+        <div className="grid gap-4 xl:grid-cols-2">
+        <Card step={1} title="burn mode" description="first, every time">
           <p className="max-w-3xl text-muted-foreground">
             plug in the cable, then turn the radio on holding the lower side key. the screen stays dark. Windows may
             need the cable&apos;s{" "}
@@ -434,7 +434,8 @@ export default function C62Loader() {
           </p>
         </Card>
 
-        <Card title="back up the radio" description="once, before your first flash">
+        {fwPage && (
+        <Card step={2} title="back up the radio" description="once, before your first flash">
           <p className="max-w-3xl text-muted-foreground">
             it holds this radio&apos;s calibration and is the only way back to stock. takes a few minutes; keep the file
             safe.
@@ -462,12 +463,35 @@ export default function C62Loader() {
             <p className="mt-3 max-w-3xl text-destructive">{log[log.length - 1]}</p>
           )}
         </Card>
+        )}
+        {!fwPage && (
+          <Card step={2} title="firmware" description="on the other page">
+            <p className="max-w-3xl text-muted-foreground">
+              this page writes only the channel list: the firmware and settings stay. to update the firmware, or back up
+              the radio, use the firmware page.
+            </p>
+          </Card>
+        )}
+        </div>
 
+        {!fwPage && (
         <Card
-          title="your channel list"
+          step={3}
+          title="channel list"
           description="fill in the table, or open a .h to edit. save it as .h to keep it. leave it empty to keep the radio's list."
+          action={
+            <Segmented
+              label="list view"
+              value={view}
+              options={[
+                ["table", "table"],
+                ["text", "text (.h)"],
+              ]}
+              onChange={(v) => (v === "table" ? showTable() : setView("text"))}
+            />
+          }
         >
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="-mx-5 -mt-4 mb-4 flex flex-wrap items-center gap-2 border-b px-5 py-3">
             <button type="button" onClick={() => loadExample("example.h")} className={BTN}>
               example list
             </button>
@@ -498,31 +522,19 @@ export default function C62Loader() {
               <Download className="size-3.5" />
               save .bin
             </button>
-          </div>
-
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-            <Segmented
-              label="list view"
-              value={view}
-              options={[
-                ["table", "table"],
-                ["text", "text (.h)"],
-              ]}
-              onChange={(v) => (v === "table" ? showTable() : setView("text"))}
-            />
             <Toggle
               checked={nxdn}
               onChange={(v) => {
                 setNxdn(v);
                 compile(text, v);
               }}
-              className="text-muted-foreground"
+              className="ml-auto text-xs text-muted-foreground"
             >
-              keep NXDN channels and names (NXDN builds only)
+              keep NXDN and P25 channels and names (turn off for firmware before 0.4.0)
             </Toggle>
           </div>
           {view === "table" && hadComments && (
-            <p className="mt-3 text-muted-foreground">comments in your file aren&apos;t kept here.</p>
+            <p className="mb-3 text-muted-foreground">comments in your file aren&apos;t kept here.</p>
           )}
           {view === "table" && <C62ListEditor list={table} onChange={editTable} />}
           {view === "text" && (
@@ -534,7 +546,7 @@ export default function C62Loader() {
               }}
               spellCheck={false}
               placeholder={'CPS_CHANNEL("2m Simplex", 146550000, OPMODE_FM)'}
-              className={cn(INPUT, "mt-4 h-72 w-full resize-y py-3 font-mono text-xs leading-relaxed")}
+              className={cn(INPUT, "h-72 w-full resize-y py-3 font-mono text-xs leading-relaxed")}
             />
           )}
           {error && (
@@ -549,16 +561,17 @@ export default function C62Loader() {
             </div>
           )}
         </Card>
+        )}
       </div>
 
-      <Card title="write it" className="self-start lg:sticky lg:top-6">
+      <Card step={fwPage ? 3 : 4} title="write it" className="self-start lg:sticky lg:top-0">
         <div className="space-y-5">
+          {fwPage && (
           <section className="space-y-3">
             <p className="text-xs font-medium text-muted-foreground">firmware</p>
             <div className="space-y-1.5" role="radiogroup" aria-label="firmware">
               {(
                 [
-                  ["none", "keep the current one", false],
                   [
                     "release",
                     release ? `the latest release, ${release.name}` : "the latest release (looking it up...)",
@@ -607,9 +620,9 @@ export default function C62Loader() {
             {fwError && <p className="font-mono text-xs text-destructive">{fwError}</p>}
             {firmware && <p className="text-foreground">{firmware.summary}</p>}
           </section>
+          )}
 
-          <Separator />
-
+          {!fwPage && (
           <section className="space-y-2">
             <p className="text-xs font-medium text-muted-foreground">channel list</p>
             {error && listOn ? (
@@ -619,9 +632,10 @@ export default function C62Loader() {
                 write it: <span className="text-muted-foreground">{ready.summary}</span>
               </Toggle>
             ) : (
-              <p className="text-muted-foreground">keep the current one. make or open a list on the left to write it.</p>
+              <p className="text-muted-foreground">make or open a list on the left to write it.</p>
             )}
           </section>
+          )}
 
           <Separator />
 
@@ -636,7 +650,7 @@ export default function C62Loader() {
                 I&apos;ve backed up this radio.
               </Toggle>
             )}
-            <Button className={cn(BTN_MAIN, "w-full")} disabled={!canWrite} onClick={write}>
+            <Button className={cn(BTN_PRIMARY, "w-full")} disabled={!canWrite} onClick={write}>
               <Zap className="size-4" />
               {writeLabel}
             </Button>
@@ -644,7 +658,7 @@ export default function C62Loader() {
               <p className="text-destructive">{log[log.length - 1]}</p>
             )}
             {nothing ? (
-              <p className="text-muted-foreground">add a channel list or pick a firmware.</p>
+              <p className="text-muted-foreground">{fwPage ? "pick a firmware." : "make or open a channel list."}</p>
             ) : (
               withFirmware && !backedUp && <p className="text-muted-foreground">tick the backup box first.</p>
             )}

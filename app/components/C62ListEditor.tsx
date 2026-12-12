@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, type ReactNode } from "react";
+import { Fragment, createContext, useContext, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { BTN } from "./C62Ui";
 import {
@@ -235,15 +235,57 @@ function OptionsCell({ flags, onChange }: { flags: Flags; onChange: (f: Flags) =
   );
 }
 
-function Section({ title, count, open, children }: { title: string; count: number; open: boolean; children: ReactNode }) {
+/** The tab shown: each part of the list is a tab, one at a time */
+const TabContext = createContext<string>("channels");
+
+function Section({ title, children }: { title: string; count: number; open: boolean; children: ReactNode }) {
+  if (useContext(TabContext) !== title) return null;
   return (
-    <details open={open} className="group border-t pt-4">
-      <summary className="cursor-pointer list-none text-sm font-semibold select-none">
-        <span className="mr-2 inline-block text-muted-foreground transition-transform group-open:rotate-90">›</span>
-        {title} <span className="font-normal text-muted-foreground">{count}</span>
-      </summary>
-      <div className="mt-3 overflow-x-auto pb-1">{children}</div>
-    </details>
+    <section aria-label={title} className="overflow-x-auto pb-1">
+      {children}
+    </section>
+  );
+}
+
+/** The tab bar: each part with its count, the problems last, red when there are some */
+function TabBar({
+  tabs,
+  active,
+  onPick,
+}: {
+  tabs: { id: string; count: number; problem?: boolean; dim?: boolean }[];
+  active: string;
+  onPick: (id: string) => void;
+}) {
+  return (
+    <div role="tablist" aria-label="parts of the list" className="-mx-1 flex gap-1 overflow-x-auto border-b">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={t.id === active}
+          onClick={() => onPick(t.id)}
+          className={cn(
+            "-mb-px flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap transition-colors",
+            t.id === active
+              ? "border-sky-400 font-medium text-foreground"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+            t.dim && t.id !== active && "opacity-60",
+          )}
+        >
+          {t.id}
+          <span
+            className={cn(
+              "min-w-5 rounded-full px-1.5 py-px text-center font-mono text-[11px]",
+              t.problem && t.count > 0 ? "bg-red-500/20 text-red-300" : "bg-muted text-muted-foreground",
+            )}
+          >
+            {t.count}
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -290,6 +332,13 @@ export function listProblems(list: ChannelList): string[] {
     else if (nxdn.has(d.id)) p.push(`NXDN ID ${d.id} is named twice`);
     nxdn.add(d.id);
   });
+  const p25 = new Set<number>();
+  list.p25Talkgroups.forEach((t, i) => {
+    if (!t.id) p.push(`P25 talkgroup ${i + 1}: no number`);
+    else if (t.id > 65535) p.push(`P25 talkgroup ${i + 1}: talkgroups go up to 65535`);
+    else if (p25.has(t.id)) p.push(`P25 talkgroup ${t.id} is listed twice`);
+    p25.add(t.id);
+  });
   return p;
 }
 
@@ -298,6 +347,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
   const setChannel = (i: number, c: Partial<Channel>) =>
     set("channels", list.channels.map((x, j) => (j === i ? { ...x, ...c } : x)));
   const tetra = list.channels.some((c) => c.mode === "TETRA") || list.talkgroups.length > 0;
+  const [tab, setTab] = useState("channels");
 
   const renameFilter = (i: number, id: string) => {
     const old = list.filters[i].id;
@@ -323,8 +373,35 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
   const modeCounts: Record<string, number> = {};
   const numberInMode = list.channels.map((c) => (modeCounts[c.mode] = (modeCounts[c.mode] ?? 0) + 1));
 
+  const problems = listProblems(list);
+  const tabs = [
+    { id: "channels", count: list.channels.length },
+    { id: "DMR names", count: list.dmrNames.length },
+    { id: "NXDN names", count: list.nxdnNames.length },
+    { id: "P25 talkgroups", count: list.p25Talkgroups.length },
+    { id: "TETRA filters", count: list.filters.length, dim: !tetra },
+    { id: "TETRA talkgroups", count: list.talkgroups.length, dim: !tetra },
+    { id: "TETRA ranges", count: list.ranges.length, dim: !tetra },
+    { id: "TETRA location areas", count: list.areas.length, dim: !tetra },
+    { id: "problems", count: problems.length, problem: true },
+  ];
+
   return (
-    <div className="mt-4 space-y-5">
+    <TabContext.Provider value={tab}>
+    <div className="space-y-4">
+      <TabBar tabs={tabs} active={tab} onPick={setTab} />
+      {tab === "problems" &&
+        (problems.length ? (
+          <ul className="space-y-1.5 text-sm">
+            {problems.map((p) => (
+              <li key={p} className="flex gap-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-red-200">
+                {p}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="py-6 text-center text-sm text-muted-foreground">no problems: the list builds as it is.</p>
+        ))}
       <datalist id="c62-tones">
         {TONE_NAMES.map((t) => (
           <option key={t} value={t} />
@@ -359,7 +436,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
                     value={c.mode}
                     onChange={(e) => {
                       const mode = e.target.value as Mode;
-                      setChannel(i, { ...newChannel(mode), name: c.name, rx: c.rx, width: mode === "NXDN" ? 12500 : 25000 });
+                      setChannel(i, { ...newChannel(mode), name: c.name, rx: c.rx, width: mode === "NXDN" || mode === "P25" ? 12500 : 25000 });
                     }}
                     className={SELECT}
                   >
@@ -510,6 +587,74 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
         </table>
         <button type="button" className={ADD_BUTTON} onClick={() => set("nxdnNames", [...list.nxdnNames, { id: 0, name: "" }])}>
           add an NXDN name
+        </button>
+      </Section>
+
+      <Section title="P25 talkgroups" count={list.p25Talkgroups.length} open={list.p25Talkgroups.length > 0}>
+        <p className="mb-3 max-w-3xl text-sm text-muted-foreground">
+          names shown in place of the numbers in p mode. on a trunked system: a priority call takes over from a lower one, encrypted ones are
+          known before their grants say so, skipped ones aren&apos;t followed. with settings &gt; p25 &gt; talkgroups set to listed, only these are
+          followed.
+        </p>
+        <table className="w-full min-w-[36rem] max-w-3xl border-collapse">
+          <thead>
+            <tr>
+              <th className={`${TH} w-28`}>talkgroup</th>
+              <th className={TH}>name</th>
+              <th className={`${TH} w-56`}>follow</th>
+              <th className={`${TH} w-12`} />
+            </tr>
+          </thead>
+          <tbody>
+            {list.p25Talkgroups.map((t, i) => {
+              const setTg = (v: Partial<(typeof list.p25Talkgroups)[number]>) =>
+                set("p25Talkgroups", list.p25Talkgroups.map((x, j) => (j === i ? { ...x, ...v } : x)));
+              return (
+                <tr key={i} className="border-t border-border">
+                  <td className={TD}>
+                    <ParsedInput value={t.id} format={plain} parse={integer(65535)} onChange={(id) => setTg({ id })} placeholder="105" />
+                  </td>
+                  <td className={TD}>
+                    <NameInput value={t.name} shows={16} onChange={(name) => setTg({ name })} />
+                  </td>
+                  <td className={TD}>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1.5">
+                      <select
+                        value={t.priority}
+                        onChange={(e) => setTg({ priority: Number(e.target.value) })}
+                        title="priority: its calls take over from lower ones"
+                        className="cursor-pointer border border-input bg-transparent px-1 py-0.5 text-xs text-muted-foreground"
+                      >
+                        {PRIORITIES.map((p) => (
+                          <option key={p} value={p}>
+                            {p ? `priority ${p}` : "no priority"}
+                          </option>
+                        ))}
+                      </select>
+                      <label className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="encrypted: named, not played">
+                        <input type="checkbox" className="cursor-pointer accent-foreground" checked={t.enc} onChange={(e) => setTg({ enc: e.target.checked })} />
+                        encrypted
+                      </label>
+                      <label className="inline-flex items-center gap-1 text-xs text-muted-foreground" title="not followed on a trunked system">
+                        <input type="checkbox" className="cursor-pointer accent-foreground" checked={t.skip} onChange={(e) => setTg({ skip: e.target.checked })} />
+                        skip
+                      </label>
+                    </div>
+                  </td>
+                  <td className={TD}>
+                    <RowButtons index={i} count={list.p25Talkgroups.length} remove={(j) => set("p25Talkgroups", list.p25Talkgroups.filter((_, k) => k !== j))} />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <button
+          type="button"
+          className={ADD_BUTTON}
+          onClick={() => set("p25Talkgroups", [...list.p25Talkgroups, { id: 0, name: "", priority: 0, skip: false, enc: false }])}
+        >
+          add a P25 talkgroup
         </button>
       </Section>
 
@@ -707,5 +852,6 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
         </button>
       </Section>
     </div>
+    </TabContext.Provider>
   );
 }

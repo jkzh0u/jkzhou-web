@@ -5,6 +5,8 @@ import Link from "next/link";
 import {
   Activity,
   ArrowLeft,
+  Check,
+  Copy,
   Download,
   ListMusic,
   MessageSquare,
@@ -21,6 +23,7 @@ import {
   SlidersHorizontal,
   VolumeX,
   Zap,
+  ListOrdered,
 } from "lucide-react";
 import { explainSerialError, webSerial, type SerialPortLike } from "@/lib/c62/cskburn";
 import { LINK_RATE, LinkParser, wavFile, type LinkEvent } from "@/lib/c62/pclink";
@@ -30,7 +33,7 @@ import type { FromWorker, ToWorker, TranscribeModel } from "@/lib/c62/transcribe
 import C62Loader from "./C62Loader";
 import { cn } from "@/lib/utils";
 import { Button } from "@/app/components/ui/button";
-import { BTN, BTN_MAIN, Badge, Card, INPUT, TD, TH } from "./C62Ui";
+import { BTN, BTN_MAIN, BTN_PRIMARY, Badge, Card, INPUT, TD, TH } from "./C62Ui";
 import { Separator } from "@/app/components/ui/separator";
 import { Switch } from "@/app/components/ui/switch";
 import { TooltipProvider } from "@/app/components/ui/tooltip";
@@ -125,7 +128,7 @@ type Player = {
 };
 const PEAKS = 480;
 
-const MODE_NAMES: Record<string, string> = { F: "FM", D: "DMR", M: "M17", T: "TETRA", N: "NXDN" };
+const MODE_NAMES: Record<string, string> = { F: "FM", D: "DMR", M: "M17", T: "TETRA", N: "NXDN", P: "P25" };
 const ROAM_STATES = ["on the cell", "checking neighbours", "measuring every carrier", "trying cells", "waiting to search again"];
 const LOADS = ["unknown", "low", "medium", "high"];
 /** A call ends after this long without activity */
@@ -316,8 +319,31 @@ function RadioScreen({ data, off, mirror }: { data: ScreenData; off: boolean; mi
 
 /* ---------- the console ---------- */
 
-type View = "live" | "calls" | "talkgroups" | "radios" | "network" | "messages" | "settings" | "log" | "flash";
-const VIEWS: View[] = ["live", "calls", "talkgroups", "radios", "network", "messages", "settings", "log", "flash"];
+type View =
+  | "live"
+  | "calls"
+  | "talkgroups"
+  | "radios"
+  | "network"
+  | "messages"
+  | "settings"
+  | "log"
+  | "firmware"
+  | "channels";
+const VIEWS: View[] = [
+  "live",
+  "calls",
+  "talkgroups",
+  "radios",
+  "network",
+  "messages",
+  "settings",
+  "log",
+  "firmware",
+  "channels",
+];
+/** The flasher's two pages: the firmware, and the channel list */
+const FLASH_VIEWS: View[] = ["firmware", "channels"];
 
 type CallFilter = { mode: string; tg: string; src: string; said: string; minDbm: number; minSec: number; audio: boolean; alarm: boolean; clear: boolean };
 const NO_FILTER: CallFilter = { mode: "", tg: "", src: "", said: "", minDbm: DBM_LOW - 5, minSec: 0, audio: false, alarm: false, clear: false };
@@ -348,7 +374,8 @@ export default function C62Listen() {
   const [cf, setCf] = useState<CallFilter>(NO_FILTER);
   /** A mode asked of the radio, until the status shows it */
   const [modeAsked, setModeAsked] = useState<{ mode: string; at: number } | null>(null);
-  const [flashSeen, setFlashSeen] = useState(false);
+  /** The flasher's pages opened: they stay mounted, a write runs on */
+  const [flashSeen, setFlashSeen] = useState<View[]>([]);
   /** Settings sent to the radio, until its settings packet answers */
   const [pendingSettings, setPendingSettings] = useState<Record<string, string>>({});
   /** Settings changed on the page, not saved yet: kept across views */
@@ -357,6 +384,19 @@ export default function C62Listen() {
   const [logFilter, setLogFilter] = useState("");
   const [logDsp, setLogDsp] = useState(false);
   const [logPaused, setLogPaused] = useState(false);
+  // The log follows new lines while it is at the bottom; scrolled up, it stays
+  const logBox = useRef<HTMLPreElement>(null);
+  const logStick = useRef(true);
+  const [logCopied, setLogCopied] = useState(false);
+  const [logAtEnd, setLogAtEnd] = useState(true);
+  // Debug console (firmware built with C62_PCLINK_DEBUG): typed commands
+  const [debugCmd, setDebugCmd] = useState("");
+  const debugHistory = useRef<string[]>([]);
+  const debugHistoryAt = useRef(0);
+  useEffect(() => {
+    const box = logBox.current;
+    if (box && logStick.current) box.scrollTop = box.scrollHeight;
+  });
   const [playing, setPlaying] = useState<string | null>(null);
   /** The recording player: what it plays, where it is */
   const [player, setPlayer] = useState<Player | null>(null);
@@ -401,10 +441,12 @@ export default function C62Listen() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSupported(webSerial() !== null);
     setPrefs(loadPrefs());
-    const fromHash = window.location.hash.slice(1) as View;
+    // #flash, the one page both had before, opens the firmware
+    const hash = window.location.hash.slice(1);
+    const fromHash = (hash === "flash" ? "firmware" : hash) as View;
     if (VIEWS.includes(fromHash)) {
       setView(fromHash);
-      setFlashSeen(fromHash === "flash");
+      if (FLASH_VIEWS.includes(fromHash)) setFlashSeen([fromHash]);
     }
     const t = setInterval(() => {
       setFrame((f) => f + 1);
@@ -1333,6 +1375,10 @@ export default function C62Listen() {
         ? heard.src
           ? `ID ${heard.src}`
           : "Voice"
+        : f.m === "P"
+          ? heard.dst
+            ? heard.dstName || `${heard.group === false ? "To" : "TG"} ${heard.dst}`
+            : "Voice"
         : heard.src
           ? heard.srcName || heard.src
           : heard.dst
@@ -1388,6 +1434,19 @@ export default function C62Listen() {
             row("symbol error", inf.se ? `${inf.se}%` : "--"),
             row("frames", inf.good ? `${inf.good} good, ${inf.bad} bad` : "--"),
           ]
+        : f.m === "P"
+          ? [
+              row("lock", f.lock === "1" ? "locked" : "--"),
+              row("NAC", f.nac ? f.nac.toUpperCase() : "--"),
+              // Trunked: the control channel, or the call followed (on a Phase 2 channel, its slot)
+              ...(f.cch === "1" || f.fol
+                ? [row("trunking", f.fol ? `following on ${mhz(f.fol)} MHz${f.fts ? `, phase 2 slot ${f.fts}` : ""}` : "control channel")]
+                : []),
+              ...(f.site ? [row("site", `system ${f.site.split("-")[0].toUpperCase()}, site ${f.site.split("-").slice(1).join("-")}`)] : []),
+              ...(f.wacn ? [row("WACN", f.wacn.toUpperCase())] : []),
+              row("symbol error", inf.se ? `${inf.se}%` : "--"),
+              row("frames", inf.good ? `${inf.good} good, ${inf.bad} bad` : "--"),
+            ]
         : [
             row("channel", f.ch || "--"),
             row("frequency", f.f ? `${mhz(f.f)} MHz` : "--"),
@@ -1417,7 +1476,14 @@ export default function C62Listen() {
       count: Object.keys(settingsDraft).length || undefined,
     },
     { id: "log", label: "log", icon: <ScrollText className="size-4" /> },
-    { id: "flash", label: "flash", icon: <Zap className="size-4" /> },
+    { id: "firmware", label: "firmware", icon: <Zap className="size-4" /> },
+    { id: "channels", label: "channel list", icon: <ListOrdered className="size-4" /> },
+  ];
+  // The sidebar's groups: what the radio hears, what is on it, the rest
+  const navGroups: { label: string; ids: View[] }[] = [
+    { label: "listen", ids: ["live", "calls", "talkgroups", "radios", "network", "messages"] },
+    { label: "radio", ids: ["settings", "channels", "firmware"] },
+    { label: "more", ids: ["log"] },
   ];
 
   // A number matches the ID exactly, words match the name
@@ -1561,46 +1627,54 @@ export default function C62Listen() {
     setView(id);
     // The flasher stays mounted once opened: leaving its view mid-write
     // doesn't stop the write
-    if (id === "flash") setFlashSeen(true);
+    if (FLASH_VIEWS.includes(id)) setFlashSeen((seen) => (seen.includes(id) ? seen : [...seen, id]));
   };
 
   return shell(
     <SidebarProvider className="h-full min-h-0">
       {/* sidebar */}
       <Sidebar collapsible="icon">
-        <SidebarHeader>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton asChild tooltip="back to Super62">
-                <Link href="/projects/c62">
-                  <ArrowLeft />
-                  <span>Super62</span>
-                </Link>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
+        <SidebarHeader className="border-b border-sidebar-border px-3 py-3">
+          <div className="flex items-center gap-2.5 overflow-hidden">
+            <span className="grid size-8 shrink-0 place-items-center rounded-md bg-sky-500/15 text-sky-300">
+              <Radio className="size-4" />
+            </span>
+            <span className="leading-tight group-data-[collapsible=icon]:hidden">
+              <span className="block text-sm font-semibold">Super62</span>
+              <span className="block font-mono text-[10px] tracking-[0.25em] text-muted-foreground uppercase">console</span>
+            </span>
+          </div>
         </SidebarHeader>
         <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {nav.map((n) => (
-                  <SidebarMenuItem key={n.id}>
-                    <SidebarMenuButton
-                      isActive={view === n.id}
-                      tooltip={n.label}
-                      onClick={() => goTo(n.id)}
-                      className="h-9 cursor-pointer text-sm"
-                    >
-                      {n.icon}
-                      <span>{n.label}</span>
-                    </SidebarMenuButton>
-                    {n.count ? <SidebarMenuBadge className="font-mono">{n.count}</SidebarMenuBadge> : null}
-                  </SidebarMenuItem>
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+          {navGroups.map((group) => (
+            <SidebarGroup key={group.label} className="py-1">
+              <p className="px-2 pt-2 pb-1 font-mono text-[10px] tracking-[0.2em] text-muted-foreground/70 uppercase group-data-[collapsible=icon]:hidden">
+                {group.label}
+              </p>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  {nav
+                    .filter((n) => group.ids.includes(n.id))
+                    .map((n) => (
+                      <SidebarMenuItem key={n.id}>
+                        <SidebarMenuButton
+                          isActive={view === n.id}
+                          tooltip={n.label}
+                          onClick={() => goTo(n.id)}
+                          className="h-9 cursor-pointer text-sm data-[active=true]:bg-sky-500/15 data-[active=true]:text-sky-200"
+                        >
+                          {n.icon}
+                          <span>{n.label}</span>
+                        </SidebarMenuButton>
+                        {n.count ? (
+                          <SidebarMenuBadge className="rounded-full bg-muted px-1.5 font-mono text-[11px]">{n.count}</SidebarMenuBadge>
+                        ) : null}
+                      </SidebarMenuItem>
+                    ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ))}
         </SidebarContent>
         <SidebarFooter className="group-data-[collapsible=icon]:hidden">
           <div className="rounded-md border border-sidebar-border p-3">
@@ -1615,19 +1689,29 @@ export default function C62Listen() {
               ]}
             />
           </div>
+          <div className="flex items-center justify-between px-1 pt-1 text-xs">
+            <Link href="/projects/c62/manual" className="text-sky-300 underline-offset-2 hover:underline">
+              user guide ↗
+            </Link>
+            <Link href="/projects/c62" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
+              <ArrowLeft className="size-3" />
+              Super62
+            </Link>
+          </div>
         </SidebarFooter>
         <SidebarRail />
       </Sidebar>
 
       <SidebarInset className="min-h-0 overflow-hidden">
         {/* header */}
-        <header className="mx-4 mt-4 flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-card px-4 py-3 shadow-sm md:mx-6 md:mt-6">
+        <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2.5 md:px-6">
           <SidebarTrigger className="cursor-pointer" />
           <Separator orientation="vertical" className="h-4" />
-          <span className="text-base font-semibold">listen</span>
-          <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-            <span className={`size-2 rounded-full ${fresh ? "bg-emerald-400" : connected ? "bg-amber-400" : "bg-muted-foreground/50"}`} />
-            {fresh ? "connected" : connected ? "waiting" : "not connected"}
+          <span className="inline-flex items-center gap-2 font-mono text-sm">
+            <span
+              className={`size-2 rounded-full ${fresh ? "bg-emerald-400 shadow-[0_0_8px] shadow-emerald-400/60" : connected ? "animate-pulse bg-amber-400" : "bg-muted-foreground/50"}`}
+            />
+            {fresh ? "connected" : connected ? "waiting" : "disconnected"}
           </span>
           {fresh && (
             <div className="flex min-w-0 flex-wrap items-center gap-3 font-mono text-xs">
@@ -1690,8 +1774,8 @@ export default function C62Listen() {
                 disconnect
               </Button>
             ) : (
-              <Button className={BTN_MAIN} onClick={() => void connect()}>
-                connect
+              <Button className={BTN_PRIMARY} onClick={() => void connect()}>
+                connect with cable
               </Button>
             )}
           </div>
@@ -2241,10 +2325,95 @@ export default function C62Listen() {
                 >
                   save
                 </button>
+                <button
+                  type="button"
+                  className={BTN}
+                  disabled={logShown.length === 0}
+                  onClick={() => {
+                    void navigator.clipboard.writeText(logShown.join("\n") + "\n").then(() => {
+                      setLogCopied(true);
+                      setTimeout(() => setLogCopied(false), 1500);
+                    });
+                  }}
+                  title="copy the lines shown (filter applied) to the clipboard"
+                >
+                  {logCopied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                  {logCopied ? "copied" : "copy"}
+                </button>
               </div>
-              <pre className="min-h-[24rem] flex-1 overflow-auto rounded-xl border bg-black p-3 font-mono text-xs leading-relaxed text-foreground">
-                {logShown.length ? logShown.slice(-800).join("\n") : "the radio's log lines show up here"}
-              </pre>
+              <div className="relative min-h-0 flex-1">
+                <pre
+                  ref={logBox}
+                  onScroll={(e) => {
+                    const b = e.currentTarget;
+                    const atEnd = b.scrollHeight - b.scrollTop - b.clientHeight < 24;
+                    logStick.current = atEnd;
+                    if (atEnd !== logAtEnd) setLogAtEnd(atEnd);
+                  }}
+                  className="h-[calc(100vh-15rem)] min-h-[24rem] overflow-auto rounded-lg border bg-black p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground"
+                >
+                  {logShown.length ? logShown.slice(-800).join("\n") : "the radio's log lines show up here"}
+                </pre>
+                {!logAtEnd && logShown.length > 0 && (
+                  <button
+                    type="button"
+                    className={`${BTN} absolute right-4 bottom-4 bg-background`}
+                    onClick={() => {
+                      logStick.current = true;
+                      const box = logBox.current;
+                      if (box) box.scrollTop = box.scrollHeight;
+                      setLogAtEnd(true);
+                    }}
+                  >
+                    ↓ latest
+                  </button>
+                )}
+              </div>
+              {fresh && inf.dbg ? (
+                <form
+                  className="mt-3 flex flex-wrap items-center gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const text = debugCmd.trim();
+                    if (!text) return;
+                    // "@..." is a PC link command as it is, anything else a debug one
+                    void command(text.startsWith("@") ? text.slice(1) : `d ${text}`);
+                    debugHistory.current = [...debugHistory.current.filter((h) => h !== text), text].slice(-50);
+                    debugHistoryAt.current = debugHistory.current.length;
+                    setDebugCmd("");
+                    logStick.current = true;
+                    setLogAtEnd(true);
+                  }}
+                >
+                  <span className="font-mono text-xs text-sky-400">&gt;</span>
+                  <input
+                    value={debugCmd}
+                    onChange={(e) => setDebugCmd(e.target.value)}
+                    onKeyDown={(e) => {
+                      // Up and down go through the commands sent
+                      const h = debugHistory.current;
+                      if (e.key === "ArrowUp" && debugHistoryAt.current > 0) {
+                        e.preventDefault();
+                        debugHistoryAt.current--;
+                        setDebugCmd(h[debugHistoryAt.current]);
+                      } else if (e.key === "ArrowDown" && debugHistoryAt.current < h.length) {
+                        e.preventDefault();
+                        debugHistoryAt.current++;
+                        setDebugCmd(h[debugHistoryAt.current] ?? "");
+                      }
+                    }}
+                    placeholder='debug command, "help" lists them'
+                    spellCheck={false}
+                    autoComplete="off"
+                    className={`${INPUT} min-w-64 flex-1 font-mono`}
+                  />
+                  {["help", "s", "t", "cells", "th", "mem"].map((c) => (
+                    <button key={c} type="button" className={BTN} onClick={() => void command(`d ${c}`)}>
+                      {c}
+                    </button>
+                  ))}
+                </form>
+              ) : null}
             </div>
           )}
 
@@ -2264,28 +2433,36 @@ export default function C62Listen() {
             />
           )}
 
-          {(flashSeen || view === "flash") && (
-            <div className={view === "flash" ? "" : "hidden"}>
-              {connected && (
-                <div className="mb-6 flex flex-wrap items-center gap-3 border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-amber-200">
-                  <span>the radio is connected for listening. disconnect it here first: the flasher needs the cable to itself.</span>
-                  <button type="button" className={BTN} onClick={() => void disconnect()}>
-                    disconnect
-                  </button>
+          {FLASH_VIEWS.map(
+            (page) =>
+              (flashSeen.includes(page) || view === page) && (
+                <div key={page} className={view === page ? "" : "hidden"}>
+                  {connected && (
+                    <div className="mb-6 flex flex-wrap items-center gap-3 border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-amber-200">
+                      <span>
+                        the radio is connected for listening. disconnect it here first: the flasher needs the cable to itself.
+                      </span>
+                      <button type="button" className={BTN} onClick={() => void disconnect()}>
+                        disconnect
+                      </button>
+                    </div>
+                  )}
+                  <p className="max-w-3xl text-muted-foreground">
+                    {page === "firmware"
+                      ? "back up the radio and write a new Super62. your channel list and settings stay."
+                      : "make, open or edit your channel list and write it. the firmware and settings stay."}{" "}
+                    the radio has to be in burn mode, so the listening stops while you flash: connect again once the radio is
+                    back on. step by step with cskburn is on the{" "}
+                    <Link href="/projects/c62/flashing" className="underline underline-offset-2 hover:text-foreground">
+                      flashing page
+                    </Link>
+                    .
+                  </p>
+                  <div className="mt-6">
+                    <C62Loader part={page === "firmware" ? "firmware" : "channels"} />
+                  </div>
                 </div>
-              )}
-              <p className="max-w-3xl text-muted-foreground">
-                back up the radio, write a new Super62 and your channel list. the radio has to be in burn mode, so the listening
-                stops while you flash: connect again once the radio is back on. step by step with cskburn is on the{" "}
-                <Link href="/projects/c62/flashing" className="underline underline-offset-2 hover:text-foreground">
-                  flashing page
-                </Link>
-                .
-              </p>
-              <div className="mt-6">
-                <C62Loader />
-              </div>
-            </div>
+              ),
           )}
         </div>
         {player && playerBar(player)}
