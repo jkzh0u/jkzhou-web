@@ -4,13 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { buildChannelList, checkImage, ListError, type BuildResult } from "@/lib/c62/chlist";
 import { BurnError, CskBurner, explainSerialError, webSerial } from "@/lib/c62/cskburn";
-import { emptyList, readList, writeList, type ChannelList } from "@/lib/c62/chlistModel";
+import { emptyList, pullImage, readImage, readList, writeList, type ChannelList } from "@/lib/c62/chlistModel";
 import C62ListEditor, { listProblems } from "./C62ListEditor";
 import { BTN, BTN_MAIN, BTN_PRIMARY, Badge, Card, INPUT, Segmented, Toggle } from "./C62Ui";
 import { Button } from "@/app/components/ui/button";
 import { Progress } from "@/app/components/ui/progress";
 import { Separator } from "@/app/components/ui/separator";
-import { Download, FolderOpen, HardDriveDownload, Zap } from "lucide-react";
+import { Download, FilePlus2, FolderOpen, HardDriveDownload, HardDriveUpload, Radio, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   CHANNELS_ADDR,
@@ -33,7 +33,7 @@ type FirmwareSource = "none" | "release" | "file";
 type Release = { tag: string; name: string };
 type Part = { name: string; addr: number; data: Uint8Array };
 type Step = "idle" | "connecting" | "burner" | "writing" | "reading" | "done" | "failed";
-type Job = "write" | "backup";
+type Job = "write" | "backup" | "pull";
 type Say = (line: string) => void;
 
 function summarize(r: BuildResult): Ready {
@@ -213,6 +213,17 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
     }
   };
 
+  /** A list read from an image (a .bin, or the radio): into the table */
+  const takeList = (list: ChannelList, name: string) => {
+    const source = writeList(list);
+    setText(source);
+    setListName(name);
+    setHadComments(false);
+    setTable(list);
+    setView("table");
+    compile(source);
+  };
+
   const editTable = (list: ChannelList) => {
     setTable(list);
     setStep("idle");
@@ -262,11 +273,8 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (file.name.toLowerCase().endsWith(".bin")) {
       try {
-        const n = checkImage(bytes);
-        setText("");
-        setTable(emptyList());
-        setView("text");
-        setReady({ image: bytes, summary: `${file.name}: a channel list image, ${n} channels, ${bytes.length} bytes.` });
+        checkImage(bytes);
+        takeList(readImage(bytes), file.name.replace(/\.bin$/i, ""));
       } catch (e) {
         setError(e instanceof ListError ? e.message : String(e));
       }
@@ -375,6 +383,26 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
     });
   };
 
+  /** The channel list the radio holds, into the table */
+  const pull = () =>
+    run("pull", async (burner, say) => {
+      setStep("reading");
+      say("reading the radio's channel list...");
+      let data: Uint8Array;
+      let list: ChannelList;
+      try {
+        data = await pullImage((a, n) => burner.readFlash(a, n), CHANNELS_ADDR, (d, t) => setProgress(d / t));
+        list = readImage(data);
+      } catch (e) {
+        throw e instanceof ListError ? new BurnError(e.message) : e;
+      }
+      takeList(list, `c62-channels-${new Date().toISOString().slice(0, 10)}`);
+      const names = list.dmrNames.length + list.nxdnNames.length + list.p25Talkgroups.length + list.talkgroups.length;
+      say(
+        `read ${list.channels.length} channels${names ? `, ${names} names` : ""}${list.keys.length ? `, ${list.keys.length} keys` : ""}. it's in the table: edit it, save it, or write it back.`,
+      );
+    });
+
   const readBackup = () =>
     run("backup", async (burner, say) => {
       setStep("reading");
@@ -396,6 +424,18 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
       a.click();
       say(`read all ${data.length} bytes in ${minutes(Date.now() - start)}, and they match the radio's own md5.`);
     });
+
+  const empty = Object.values(table).every((v) => v.length === 0) && !text;
+  const stats: string[] = [];
+  if (view === "table" && !empty) {
+    const modes: Record<string, number> = {};
+    for (const c of table.channels) modes[c.mode] = (modes[c.mode] ?? 0) + 1;
+    for (const [m, n] of Object.entries(modes)) stats.push(`${n} ${m}`);
+    const names = table.dmrNames.length + table.nxdnNames.length + table.p25Talkgroups.length;
+    if (names) stats.push(`${names} names`);
+    if (table.talkgroups.length + table.ranges.length) stats.push(`${table.talkgroups.length + table.ranges.length} TETRA names`);
+    if (table.keys.length) stats.push(`${table.keys.length} keys`);
+  }
 
   // Nothing on the server: the controls depend on the browser (Web Serial,
   // the release lookup, form state it restores), so they're drawn after load
@@ -422,6 +462,7 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] dark:[color-scheme:dark] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
       <div className="min-w-0 space-y-6">
+        {fwPage && (
         <div className="grid gap-4 xl:grid-cols-2">
         <Card step={1} title="burn mode" description="first, every time">
           <p className="max-w-3xl text-muted-foreground">
@@ -464,21 +505,13 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
           )}
         </Card>
         )}
-        {!fwPage && (
-          <Card step={2} title="firmware" description="on the other page">
-            <p className="max-w-3xl text-muted-foreground">
-              this page writes only the channel list: the firmware and settings stay. to update the firmware, or back up
-              the radio, use the firmware page.
-            </p>
-          </Card>
-        )}
         </div>
+        )}
 
         {!fwPage && (
         <Card
-          step={3}
           title="channel list"
-          description="fill in the table, or open a .h to edit. save it as .h to keep it. leave it empty to keep the radio's list."
+          description="pull the list from your radio, open a file, or start from an example. edit it in the table, then write it back, or save it as .h to keep."
           action={
             <Segmented
               label="list view"
@@ -491,48 +524,78 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
             />
           }
         >
-          <div className="-mx-5 -mt-4 mb-4 flex flex-wrap items-center gap-2 border-b px-5 py-3">
-            <button type="button" onClick={() => loadExample("example.h")} className={BTN}>
-              example list
-            </button>
-            <button type="button" onClick={() => loadExample("ttc_tetra.h")} className={BTN}>
-              Toronto TTC list
-            </button>
-            <label className={BTN}>
-              <FolderOpen className="size-3.5" />
-              open a file
-              <input type="file" accept=".h,.txt,.bin" className="sr-only" onChange={(e) => pickList(e.target.files?.[0])} />
-            </label>
-            {(text || ready || error) && (
-              <button type="button" onClick={clearList} className={BTN}>
-                clear
+          <div className="-mx-5 -mt-4 mb-4 space-y-3 border-b px-5 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button className={cn(BTN_PRIMARY, "gap-2")} disabled={busy} onClick={pull}>
+                <Radio className="size-4" />
+                {busy && job === "pull" ? "reading the radio..." : "pull from the radio"}
+              </Button>
+              <label className={BTN}>
+                <FolderOpen className="size-3.5" />
+                open a file
+                <input type="file" accept=".h,.txt,.bin" className="sr-only" onChange={(e) => pickList(e.target.files?.[0])} />
+              </label>
+              <button type="button" onClick={() => loadExample("example.h")} className={BTN}>
+                <FilePlus2 className="size-3.5" />
+                example list
               </button>
+              <button type="button" onClick={() => loadExample("ttc_tetra.h")} className={BTN}>
+                <FilePlus2 className="size-3.5" />
+                Toronto TTC list
+              </button>
+              {(text || ready || error) && (
+                <button type="button" onClick={clearList} className={BTN}>
+                  start over
+                </button>
+              )}
+              <span className="flex flex-wrap gap-2 xl:ml-auto">
+                <button type="button" disabled={!text} onClick={() => download(text, `${listName}.h`)} className={BTN}>
+                  <Download className="size-3.5" />
+                  save .h
+                </button>
+                <button
+                  type="button"
+                  disabled={!ready}
+                  onClick={() => ready && download(ready.image as BlobPart, `${listName}.bin`)}
+                  className={BTN}
+                >
+                  <Download className="size-3.5" />
+                  save .bin
+                </button>
+              </span>
+            </div>
+            {stats.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {stats.map((t) => (
+                  <span key={t} className="rounded-full bg-muted px-2 py-0.5 text-muted-foreground">
+                    {t}
+                  </span>
+                ))}
+                {ready && (
+                  <span className="ml-auto flex items-center gap-2 text-muted-foreground">
+                    <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
+                      <span
+                        className={cn("block h-full rounded-full", ready.image.length > 0.9 * 65536 ? "bg-amber-400" : "bg-sky-400")}
+                        style={{ width: `${Math.min(100, (ready.image.length / 65536) * 100)}%` }}
+                      />
+                    </span>
+                    {kb(ready.image.length)} of 64 KB
+                  </span>
+                )}
+              </div>
             )}
-            <Separator orientation="vertical" className="mx-1 hidden !h-6 sm:block" />
-            <button type="button" disabled={!text} onClick={() => download(text, `${listName}.h`)} className={BTN}>
-              <Download className="size-3.5" />
-              save .h
-            </button>
-            <button
-              type="button"
-              disabled={!ready}
-              onClick={() => ready && download(ready.image as BlobPart, `${listName}.bin`)}
-              className={BTN}
-            >
-              <Download className="size-3.5" />
-              save .bin
-            </button>
-            <Toggle
-              checked={nxdn}
-              onChange={(v) => {
-                setNxdn(v);
-                compile(text, v);
-              }}
-              className="ml-auto text-xs text-muted-foreground"
-            >
-              keep NXDN and P25 channels and names (turn off for firmware before 0.4.0)
-            </Toggle>
           </div>
+          {job === "pull" && step === "failed" && log.length > 0 && (
+            <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive">
+              couldn&apos;t pull the list: {log[log.length - 1]}
+            </p>
+          )}
+          {empty && view === "table" && (
+            <div className="mb-4 rounded-md border border-dashed px-4 py-6 text-center text-muted-foreground">
+              <HardDriveUpload className="mx-auto mb-2 size-5" />
+              nothing here yet. pull your radio&apos;s list to edit what it has, or add channels below.
+            </div>
+          )}
           {view === "table" && hadComments && (
             <p className="mb-3 text-muted-foreground">comments in your file aren&apos;t kept here.</p>
           )}
@@ -560,12 +623,46 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
               {ready.warning && <p className="text-muted-foreground">{ready.warning}</p>}
             </div>
           )}
+          <div className="mt-4 border-t pt-3">
+            <Toggle
+              checked={nxdn}
+              onChange={(v) => {
+                setNxdn(v);
+                compile(text, v);
+              }}
+              className="text-xs text-muted-foreground"
+            >
+              keep NXDN and P25 channels, names and keys (turn off for firmware before 0.4.0)
+            </Toggle>
+          </div>
         </Card>
         )}
       </div>
 
-      <Card step={fwPage ? 3 : 4} title="write it" className="self-start lg:sticky lg:top-0">
+      <Card step={fwPage ? 3 : undefined} title={fwPage ? "write it" : "your radio"} className="self-start lg:sticky lg:top-0">
         <div className="space-y-5">
+          {!fwPage && (
+          <section className="space-y-2">
+            <p className="text-xs font-medium text-muted-foreground">burn mode, for pulling and writing</p>
+            <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
+              <li>plug in the programming cable.</li>
+              <li>with the radio off, hold the lower side key and turn it on. the screen stays dark.</li>
+              <li>pull or write, then pick the cable&apos;s port.</li>
+            </ol>
+            <p className="text-xs text-muted-foreground">
+              windows may need the cable&apos;s{" "}
+              <Link href="/projects/c62/flashing#port" className="underline underline-offset-2 hover:text-foreground">
+                driver
+              </Link>
+              . only the channel list changes: firmware, settings and calibration stay. the firmware is on the{" "}
+              <Link href="/projects/c62/flashing" className="underline underline-offset-2 hover:text-foreground">
+                firmware page
+              </Link>
+              .
+            </p>
+          </section>
+          )}
+          {!fwPage && <Separator />}
           {fwPage && (
           <section className="space-y-3">
             <p className="text-xs font-medium text-muted-foreground">firmware</p>

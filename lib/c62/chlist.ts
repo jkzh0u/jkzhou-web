@@ -66,6 +66,7 @@ const MACROS = [
   "NXDN_ID",
   "P25_CHANNEL",
   "P25_TG",
+  "KEY",
 ];
 /** NXDN names sit with the DMR ones, marked in the ID's top byte */
 const NXDN_NAME_FLAG = 1 << 24;
@@ -81,6 +82,17 @@ const DMR_HEADER_SIZE = 20;
 const TGF_VERSION = 1;
 const TGF_HEADER_SIZE = 16;
 const DMR_KEY_ID = 1;
+// Privacy keys (KEY), after the talkgroup filters (core/chlist.h)
+const KEYS_VERSION = 1;
+const KEYS_HEADER_SIZE = 16;
+const KEY_EVERY = 0xffff;
+/** enum keyringProto and enum keyringAlg (core/keyring.h) */
+const KEY_PROTOS: Record<string, number> = { DMR: 0, NXDN: 1 };
+const KEY_PROTO_MODES: Record<string, number> = { DMR: 2, NXDN: 5 };
+const KEY_ALGS: Record<string, { code: number; proto: string }> = {
+  SCRAMBLER: { code: 1, proto: "NXDN" },
+  BP: { code: 2, proto: "DMR" },
+};
 /** Largest image the C62's channel partition holds */
 export const MAX_IMAGE_SIZE = 0x10000;
 
@@ -332,6 +344,9 @@ type Parsed = {
   keys: { channel: number; key: Uint8Array }[];
   /** NXDN and P25 talkgroup filter masks, by key (the ID and its mode's bit) */
   tgf: Map<number, number>;
+  /** KEY entries: channel index or KEY_EVERY, protocol, algorithm, key ID,
+   *  5 key bytes */
+  pkeys: { channel: number; proto: number; alg: number; keyId: number; key: Uint8Array }[];
   skippedNxdn: number;
   skippedP25: number;
 };
@@ -388,6 +403,7 @@ function parse(text: string, nxdn: boolean): Parsed {
     dmr: new Map(),
     keys: [],
     tgf: new Map(),
+    pkeys: [],
     skippedNxdn: 0,
     skippedP25: 0,
   };
@@ -405,6 +421,7 @@ function parse(text: string, nxdn: boolean): Parsed {
   }
 
   for (const { line, name, args: all } of items) {
+    if (name === "KEY") continue;
     // DMR and NXDN channels: TX or RX_ONLY may follow
     let txWord: string | null = null;
     let args = all;
@@ -534,6 +551,89 @@ function parse(text: string, nxdn: boolean): Parsed {
       if (tgMask) out.tgf.set(tg + P25_NAME_FLAG, tgMask);
     }
   }
+  out.pkeys = privacyKeys(
+    items.filter((i) => i.name === "KEY"),
+    out.channels,
+    nxdn,
+  );
+  return out;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+/** The KEY entries, as scripts/chlist.py's privacy_keys: a channel named
+ *  exactly wins over a name ending in *; NXDN keys left out with the mode */
+function privacyKeys(
+  items: { line: number; name: string; args: string[] }[],
+  channels: Parsed["channels"],
+  nxdn: boolean,
+): Parsed["pkeys"] {
+  const out: Parsed["pkeys"] = [];
+  const seen = new Set<string>();
+  const named = new Set<string>();
+  const isPattern = (args: string[]) => {
+    if (args.length !== 5) return false;
+    const n = str(args[4], 0);
+    return n.length > 0 && n[n.length - 1] === 0x2a;
+  };
+  const ordered = [...items.filter((i) => !isPattern(i.args)), ...items.filter((i) => isPattern(i.args))];
+  for (const { line, args } of ordered) {
+    if (args.length !== 4 && args.length !== 5)
+      throw new ListError(
+        `line ${line}: KEY(NXDN, SCRAMBLER, key_id, key) or KEY(DMR, BP, 0, index), then a channel name`,
+      );
+    const proto = args[0].trim();
+    const alg = args[1].trim();
+    if (!(proto in KEY_PROTOS)) throw new ListError(`line ${line}: KEY protocol '${proto}': DMR or NXDN`);
+    if (!(alg in KEY_ALGS)) throw new ListError(`line ${line}: KEY algorithm '${alg}': SCRAMBLER or BP`);
+    const { code, proto: algProto } = KEY_ALGS[alg];
+    if (algProto !== proto) throw new ListError(`line ${line}: ${alg} is ${algProto}'s, not ${proto}'s`);
+    const keyId = Number(num(args[2], line));
+    const value = Number(num(args[3], line));
+    const key = new Uint8Array(5);
+    if (alg === "SCRAMBLER") {
+      if (!(keyId >= 0 && keyId <= 255)) throw new ListError(`line ${line}: key ID ${args[2]}: 0 to 255`);
+      if (!(value >= 1 && value <= 32767)) throw new ListError(`line ${line}: scrambler key ${args[3]}: 1 to 32767`);
+      key[0] = value & 0xff;
+      key[1] = value >>> 8;
+    } else {
+      if (keyId !== 0) throw new ListError(`line ${line}: Basic Privacy sends no key ID: use 0`);
+      if (!(value >= 1 && value <= 255)) throw new ListError(`line ${line}: Basic Privacy key ${args[3]}: 1 to 255`);
+      key[0] = value;
+    }
+    // Released firmware has no NXDN mode: its keys go with its channels
+    if (proto === "NXDN" && !nxdn) continue;
+    let targets: number[];
+    const pattern = args.length === 5;
+    const prefix = isPattern(args);
+    if (pattern) {
+      const name = str(args[4], line);
+      const stem = prefix ? name.subarray(0, -1) : name;
+      const mode = KEY_PROTO_MODES[proto];
+      targets = [];
+      channels.forEach((c, i) => {
+        if (c.mode !== mode) return;
+        if (prefix ? sameBytes(c.name.subarray(0, stem.length), stem) : sameBytes(c.name, stem)) targets.push(i);
+      });
+      if (!targets.length)
+        throw new ListError(`line ${line}: no ${proto} channel named '${new TextDecoder().decode(name)}'`);
+    } else {
+      targets = [KEY_EVERY];
+    }
+    for (const t of targets) {
+      const k = `${t},${KEY_PROTOS[proto]},${keyId}`;
+      if (prefix && named.has(k)) continue;
+      if (seen.has(k)) {
+        const where = t === KEY_EVERY ? "every channel" : `channel '${new TextDecoder().decode(channels[t].name)}'`;
+        throw new ListError(`line ${line}: a second ${proto} key ID ${keyId} for ${where}`);
+      }
+      seen.add(k);
+      if (pattern && !prefix) named.add(k);
+      out.push({ channel: t, proto: KEY_PROTOS[proto], alg: code, keyId, key });
+    }
+  }
   return out;
 }
 
@@ -607,8 +707,8 @@ class Strings {
   }
 }
 
-function buildDmr(p: Parsed): Uint8Array {
-  if (!p.dmr.size && !p.keys.length) return new Uint8Array(0);
+function buildDmr(p: Parsed, force: boolean): Uint8Array {
+  if (!p.dmr.size && !p.keys.length && !force) return new Uint8Array(0);
   const strings = new Strings();
   const body = new Bytes();
   for (const id of [...p.dmr.keys()].sort((a, b) => a - b)) {
@@ -637,9 +737,10 @@ function buildDmr(p: Parsed): Uint8Array {
   return out.done();
 }
 
-/** The NXDN and P25 talkgroup filters extension; empty without any */
-function buildTgf(p: Parsed): Uint8Array {
-  if (!p.tgf.size) return new Uint8Array(0);
+/** The NXDN and P25 talkgroup filters extension; empty without any, unless
+ *  forced (privacy keys follow it) */
+function buildTgf(p: Parsed, force: boolean): Uint8Array {
+  if (!p.tgf.size && !force) return new Uint8Array(0);
   const body = new Bytes();
   for (const k of [...p.tgf.keys()].sort((a, b) => a - b)) {
     body.u32(k);
@@ -651,6 +752,30 @@ function buildTgf(p: Parsed): Uint8Array {
   out.u16(TGF_VERSION);
   out.u16(p.tgf.size);
   out.u32(TGF_HEADER_SIZE + b.length);
+  out.u32(crc32(b));
+  out.bytes(b);
+  return out.done();
+}
+
+/** The privacy keys extension; empty without any */
+function buildKeys(p: Parsed): Uint8Array {
+  if (!p.pkeys.length) return new Uint8Array(0);
+  const body = new Bytes();
+  for (const k of p.pkeys) {
+    body.u16(k.channel);
+    body.u8(k.proto);
+    body.u8(k.alg);
+    body.u8(k.keyId);
+    body.u8(0);
+    body.bytes(k.key);
+    body.u8(0);
+  }
+  const b = body.done();
+  const out = new Bytes();
+  out.bytes(new TextEncoder().encode("KEYS"));
+  out.u16(KEYS_VERSION);
+  out.u16(p.pkeys.length);
+  out.u32(KEYS_HEADER_SIZE + b.length);
   out.u32(crc32(b));
   out.bytes(b);
   return out.done();
@@ -729,15 +854,22 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
   img.u16(0);
   img.u32(strAt);
   img.bytes(rest);
-  const ext = buildDmr(p);
+  // The keys follow the talkgroup filters, which follow the DMR extension:
+  // with keys, both are there, empty if need be
+  const keysExt = buildKeys(p);
+  const ext = buildDmr(p, keysExt.length > 0);
   if (ext.length) {
     img.zeros((4 - (img.length % 4)) % 4);
     img.bytes(ext);
     // The talkgroup filters follow the DMR extension, which names them
-    const tgf = buildTgf(p);
+    const tgf = buildTgf(p, keysExt.length > 0);
     if (tgf.length) {
       img.zeros((4 - (img.length % 4)) % 4);
       img.bytes(tgf);
+      if (keysExt.length) {
+        img.zeros((4 - (img.length % 4)) % 4);
+        img.bytes(keysExt);
+      }
     }
   }
   const image = img.done();

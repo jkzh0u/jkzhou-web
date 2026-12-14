@@ -18,6 +18,7 @@ import {
   type ChannelList,
   type Flags,
   type Mode,
+  type PrivacyKey,
 } from "@/lib/c62/chlistModel";
 
 /* The console's look (C62Ui.tsx), a size smaller for the table */
@@ -339,6 +340,22 @@ export function listProblems(list: ChannelList): string[] {
     else if (p25.has(t.id)) p.push(`P25 talkgroup ${t.id} is listed twice`);
     p25.add(t.id);
   });
+  const keyed = new Set<string>();
+  list.keys.forEach((k, i) => {
+    const what = `key ${i + 1}`;
+    if (k.mode === "DMR" ? !(k.key >= 1 && k.key <= 255) : !(k.key >= 1 && k.key <= 32767))
+      p.push(`${what}: ${k.mode === "DMR" ? "a Basic Privacy key is 1 to 255" : "a scrambler key is 1 to 32767"}`);
+    if (k.mode === "NXDN" && !(k.keyId >= 0 && k.keyId <= 255)) p.push(`${what}: the key ID is 0 to 255`);
+    if (k.channel) {
+      const prefix = k.channel.endsWith("*");
+      const stem = prefix ? k.channel.slice(0, -1) : k.channel;
+      if (!list.channels.some((c) => c.mode === k.mode && (prefix ? c.name.startsWith(stem) : c.name === stem)))
+        p.push(`${what}: no ${k.mode} channel named ${k.channel}`);
+    }
+    const id = `${k.mode},${k.mode === "DMR" ? 0 : k.keyId},${k.channel}`;
+    if (keyed.has(id)) p.push(`${what}: a second ${k.mode} key${k.mode === "NXDN" ? ` ID ${k.keyId}` : ""} for ${k.channel || "every channel"}`);
+    keyed.add(id);
+  });
   return p;
 }
 
@@ -379,6 +396,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
     { id: "DMR names", count: list.dmrNames.length },
     { id: "NXDN names", count: list.nxdnNames.length },
     { id: "P25 talkgroups", count: list.p25Talkgroups.length },
+    { id: "keys", count: list.keys.length },
     { id: "TETRA filters", count: list.filters.length, dim: !tetra },
     { id: "TETRA talkgroups", count: list.talkgroups.length, dim: !tetra },
     { id: "TETRA ranges", count: list.ranges.length, dim: !tetra },
@@ -655,6 +673,83 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
           onClick={() => set("p25Talkgroups", [...list.p25Talkgroups, { id: 0, name: "", priority: 0, skip: false, enc: false }])}
         >
           add a P25 talkgroup
+        </button>
+      </Section>
+
+      <Section title="keys" count={list.keys.length} open={list.keys.length > 0}>
+        <p className="mb-3 max-w-3xl text-sm text-muted-foreground">
+          keys for scrambled calls: DMR basic privacy (a key index, 1 to 255) and the NXDN scrambler (1 to 32767, for the
+          key ID the calls send). leave the channel empty for every channel and the vfo, name one, or end a name with * for
+          every channel starting so, like a whole trunked system (GO*). a channel named exactly wins over a *. these hide
+          speech from casual listeners; use keys you&apos;re entitled to.
+        </p>
+        <datalist id="c62-key-channels">
+          {[...new Set(list.channels.filter((c) => c.mode === "DMR" || c.mode === "NXDN").map((c) => c.name))].map((n) => (
+            <option key={n} value={n} />
+          ))}
+        </datalist>
+        <table className="w-full min-w-[36rem] max-w-3xl border-collapse">
+          <thead>
+            <tr>
+              <th className={`${TH} w-40`}>mode</th>
+              <th className={`${TH} w-24`}>key ID</th>
+              <th className={`${TH} w-28`}>key</th>
+              <th className={TH}>channel</th>
+              <th className={`${TH} w-12`} />
+            </tr>
+          </thead>
+          <tbody>
+            {list.keys.map((k, i) => {
+              const setKey = (v: Partial<PrivacyKey>) => set("keys", list.keys.map((x, j) => (j === i ? { ...x, ...v } : x)));
+              return (
+                <tr key={i} className="border-t border-border">
+                  <td className={TD}>
+                    <select
+                      value={k.mode}
+                      onChange={(e) => setKey({ mode: e.target.value as PrivacyKey["mode"], keyId: e.target.value === "DMR" ? 0 : k.keyId })}
+                      className={SELECT}
+                    >
+                      <option value="DMR">DMR basic privacy</option>
+                      <option value="NXDN">NXDN scrambler</option>
+                    </select>
+                  </td>
+                  <td className={TD}>
+                    {k.mode === "DMR" ? (
+                      <span className="inline-block pt-1.5 text-xs text-muted-foreground" title="basic privacy sends no key ID">
+                        none
+                      </span>
+                    ) : (
+                      <ParsedInput value={k.keyId} format={String} parse={integer(255)} onChange={(keyId) => setKey({ keyId })} placeholder="1" />
+                    )}
+                  </td>
+                  <td className={TD}>
+                    <ParsedInput
+                      value={k.key}
+                      format={plain}
+                      parse={integer(k.mode === "DMR" ? 255 : 32767)}
+                      onChange={(key) => setKey({ key })}
+                      placeholder={k.mode === "DMR" ? "7" : "1234"}
+                    />
+                  </td>
+                  <td className={TD}>
+                    <input
+                      value={k.channel}
+                      list="c62-key-channels"
+                      onChange={(e) => setKey({ channel: e.target.value })}
+                      placeholder="every channel"
+                      className={INPUT}
+                    />
+                  </td>
+                  <td className={TD}>
+                    <RowButtons index={i} count={list.keys.length} remove={(j) => set("keys", list.keys.filter((_, x) => x !== j))} />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <button type="button" className={ADD_BUTTON} onClick={() => set("keys", [...list.keys, { mode: "NXDN", keyId: 1, key: 0, channel: "" }])}>
+          add a key
         </button>
       </Section>
 

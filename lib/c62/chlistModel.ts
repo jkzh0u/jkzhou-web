@@ -4,8 +4,11 @@
 
 import {
   buildChannelList,
+  checkImage,
+  crc32,
   CTCSS,
   DCS,
+  ListError,
   listEntries,
   listNumber,
   listString,
@@ -57,6 +60,10 @@ export type Area = { la: number; name: string };
 export type DmrName = { id: number; name: string };
 /** An NXDN talkgroup or unit (NXDN_ID); tf: its filters as written, kept */
 export type NxdnName = DmrName & { tf?: string };
+/** A privacy key (KEY): DMR Basic Privacy (key ID 0, key 1 to 255) or the
+ *  NXDN scrambler (key 1 to 32767); channel "" for every channel, a name, or
+ *  a name ending in * for every channel whose name starts so */
+export type PrivacyKey = { mode: "DMR" | "NXDN"; keyId: number; key: number; channel: string };
 /** A P25 talkgroup (P25_TG): its name, and how a trunked system follows it */
 export type P25Talkgroup = { id: number; name: string; priority: number; skip: boolean; enc: boolean; tf?: string };
 
@@ -71,6 +78,8 @@ export type ChannelList = {
   nxdnNames: NxdnName[];
   /** P25 talkgroup names and flags (P25_TG) */
   p25Talkgroups: P25Talkgroup[];
+  /** Privacy keys (KEY) */
+  keys: PrivacyKey[];
 };
 
 export const emptyList = (): ChannelList => ({
@@ -82,6 +91,7 @@ export const emptyList = (): ChannelList => ({
   dmrNames: [],
   nxdnNames: [],
   p25Talkgroups: [],
+  keys: [],
 });
 
 export const newChannel = (mode: Mode = "FM"): Channel => ({
@@ -239,6 +249,9 @@ export function readList(text: string): ChannelList {
             .filter((f) => /^TF\s*\(\s*\w+\s*\)$|^TF_EVERY$/.test(f))
             .join(" | ") || undefined,
       });
+    } else if (name === "KEY") {
+      const mode = args[0].trim() === "DMR" ? "DMR" : "NXDN";
+      list.keys.push({ mode, keyId: n(args[2], line), key: n(args[3], line), channel: args.length === 5 ? s(4) : "" });
     }
   }
   return list;
@@ -303,6 +316,13 @@ export function writeList(list: ChannelList): string {
     ),
   );
   section("TETRA location areas", list.areas.map((a) => `TETRA_LA(${a.la}, ${quote(a.name)})`));
+  section(
+    "Privacy keys: DMR Basic Privacy (BP) and the NXDN scrambler; a channel name, or none for every channel",
+    list.keys.map(
+      (k) =>
+        `KEY(${k.mode}, ${k.mode === "DMR" ? "BP" : "SCRAMBLER"}, ${k.keyId}, ${k.key}${k.channel ? `, ${quote(k.channel)}` : ""})`,
+    ),
+  );
   return out.join("\n") + "\n";
 }
 
@@ -328,4 +348,213 @@ export function formatMhz(hz: number): string {
   let frac = String(hz % 1_000_000).padStart(6, "0");
   while (frac.length > 4 && frac.endsWith("0")) frac = frac.slice(0, -1);
   return `${Math.floor(hz / 1_000_000)}.${frac}`;
+}
+
+/* Reading an image back into tables, as for a list pulled from the radio */
+
+const BW_25 = 1;
+const RX_ONLY = 0x01;
+const CONTROL = 0x02;
+const TRAFFIC = 0x04;
+const TONE_ON = 0x80;
+const RX_DCS = 0x01;
+const TX_DCS = 0x02;
+const RX_DCS_INV = 0x04;
+const TX_DCS_INV = 0x08;
+const NXDN_NAME_FLAG = 2 ** 24;
+const P25_NAME_FLAG = 2 ** 25;
+const HEADER_SIZE = 32;
+const align4 = (n: number) => n + ((4 - (n % 4)) % 4);
+
+/** A tone byte (and its DCS flags) as the model keeps it */
+function toneOf(v: number, dcs: boolean, inv: boolean): string {
+  if (!(v & TONE_ON)) return "";
+  const i = v & 0x7f;
+  if (dcs) return i < DCS.length ? `D${DCS[i].toString(8).padStart(3, "0")}${inv ? "I" : "N"}` : "";
+  return i < CTCSS.length ? String(CTCSS[i]) : "";
+}
+
+/** How many bytes the image and its extensions take, from what is read so
+ *  far: when the answer is above data.length, read up to it and ask again */
+export function imageExtent(data: Uint8Array): number {
+  if (data.length < HEADER_SIZE) return HEADER_SIZE;
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  let end = v.getUint32(8, true);
+  if (end > data.length) return end;
+  for (const magic of ["DMRC", "TGFM", "KEYS"]) {
+    const at = align4(end);
+    if (at + 16 > 0x10000) return end;
+    if (at + 16 > data.length) return at + 16;
+    if (ascii(data.subarray(at, at + 4)) !== magic) return end;
+    end = at + v.getUint32(at + 8, true);
+    if (end > data.length) return end;
+  }
+  return end;
+}
+
+/**
+ * A channel list image back into tables: what the radio holds, to edit.
+ * Comments and filter ids aren't in an image: filters get ids from their
+ * names. A name pattern of KEY comes back as one key per channel.
+ *
+ * @throws ListError when it isn't a channel list image.
+ */
+export function readImage(data: Uint8Array): ChannelList {
+  checkImage(data);
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const u8 = (at: number) => data[at];
+  const u16 = (at: number) => v.getUint16(at, true);
+  const u32 = (at: number) => v.getUint32(at, true);
+  const size = u32(8);
+  const strAt = u32(28);
+  const cstr = (base: number, ref: number) => {
+    let end = base + ref;
+    while (end < data.length && data[end] !== 0) end++;
+    return ascii(data.subarray(base + ref, end));
+  };
+  const str = (ref: number) => cstr(strAt, ref);
+  const [nc, nf, ni, nl, nr] = [16, 18, 20, 22, 24].map(u16);
+  const list = emptyList();
+
+  let at = HEADER_SIZE;
+  for (let i = 0; i < nc; i++, at += 20) {
+    const rx = u32(at);
+    const tx = u32(at + 4);
+    const mode = MODE_OF[u8(at + 12)] ?? "FM";
+    const bw = u8(at + 13);
+    const flags = u8(at + 14);
+    const tf = u8(at + 17);
+    const c: Channel = { ...newChannel(mode), name: str(u32(at + 8)), rx };
+    if (mode === "FM") {
+      c.tx = flags & RX_ONLY ? 0 : tx;
+      c.width = bw === BW_25 ? 25000 : 12500;
+      c.rxTone = toneOf(u8(at + 15), !!(tf & RX_DCS), !!(tf & RX_DCS_INV));
+      c.txTone = toneOf(u8(at + 16), !!(tf & TX_DCS), !!(tf & TX_DCS_INV));
+    } else if (mode === "DMR" || mode === "NXDN" || mode === "P25") {
+      if (bw === BW_25) c.cps = true;
+      else {
+        c.width = mode === "DMR" ? 25000 : 12500;
+        if (mode === "NXDN") c.trunk = flags & CONTROL ? "CC" : flags & TRAFFIC ? "TRUNK" : "";
+        if (mode !== "P25") c.dmrTx = !(flags & RX_ONLY);
+      }
+    } else c.cps = true;
+    list.channels.push(c);
+  }
+  const ids = new Set<string>();
+  for (let i = 0; i < nf; i++, at += 4) {
+    const name = str(u32(at));
+    let id = filterId(name);
+    for (let n = 2; ids.has(id); n++) id = `${filterId(name)}_${n}`;
+    ids.add(id);
+    list.filters.push({ id, name });
+  }
+  const flagsOf = (mask: number, prio: number) => readFlags(BigInt(mask) | (BigInt(prio) << BigInt(32)), list.filters);
+  for (let i = 0; i < ni; i++, at += 12) {
+    const w = u32(at);
+    list.talkgroups.push({ ssi: w & 0xffffff, name: str(u32(at + 4)), flags: flagsOf(u32(at + 8), w >>> 24) });
+  }
+  for (let i = 0; i < nl; i++, at += 8) list.areas.push({ la: u16(at), name: str(u32(at + 4)) });
+  for (let i = 0; i < nr; i++, at += 20) {
+    const w = u32(at);
+    list.ranges.push({
+      first: w & 0xffffff,
+      last: u32(at + 4),
+      format: str(u32(at + 8)),
+      base: u32(at + 12),
+      flags: flagsOf(u32(at + 16), w >>> 24),
+    });
+  }
+
+  // The extensions: each only when it's whole and its CRC holds
+  const whole = (at: number, magic: string, headerSize: number, sizeAt: number, crcAt: number) => {
+    if (at + headerSize > data.length || ascii(data.subarray(at, at + 4)) !== magic) return 0;
+    const n = u32(at + sizeAt);
+    if (n < headerSize || at + n > data.length) return 0;
+    return crc32(data.subarray(at + headerSize, at + n)) === u32(at + crcAt) ? n : 0;
+  };
+  const dmrAt = align4(size);
+  const dmrSize = whole(dmrAt, "DMRC", 20, 8, 12);
+  if (!dmrSize) return list;
+  const nDmr = u16(dmrAt + 6);
+  const nKeys = u16(dmrAt + 16);
+  const namesAt = dmrAt + 20 + 8 * nDmr + 8 * nKeys;
+  for (let i = 0; i < nKeys; i++) {
+    const r = dmrAt + 20 + 8 * nDmr + 8 * i;
+    const ch = list.channels[u16(r)];
+    if (ch?.mode === "DMR") {
+      const hex = Array.from(data.subarray(r + 3, r + 8), (b) => b.toString(16).padStart(2, "0"))
+        .join("")
+        .toUpperCase()
+        .replace(/^0+(?=.)/, "");
+      ch.key = hex;
+    }
+  }
+  const tgfAt = align4(dmrAt + dmrSize);
+  const tgfSize = whole(tgfAt, "TGFM", 16, 8, 12);
+  const masks = new Map<number, number>();
+  for (let i = 0; tgfSize && i < u16(tgfAt + 6); i++) masks.set(u32(tgfAt + 16 + 8 * i), u32(tgfAt + 20 + 8 * i));
+  const tfOf = (key: number): string | undefined => {
+    const m = masks.get(key);
+    if (!m) return undefined;
+    if ((m & Number(TF_EVERY)) === Number(TF_EVERY)) return "TF_EVERY";
+    return list.filters.filter((_, i) => m & (1 << (i + 1))).map((f) => `TF(${f.id})`).join(" | ") || undefined;
+  };
+  for (let i = 0; i < nDmr; i++) {
+    const r = dmrAt + 20 + 8 * i;
+    const w = u32(r);
+    const name = cstr(namesAt, u32(r + 4));
+    if (w & P25_NAME_FLAG) {
+      const id = w & 0xffff;
+      list.p25Talkgroups.push({
+        id,
+        name,
+        priority: (w >>> 26) & 15,
+        skip: ((w >>> 30) & 1) === 1,
+        enc: w >>> 31 === 1,
+        tf: tfOf(id + P25_NAME_FLAG),
+      });
+    } else if (w & NXDN_NAME_FLAG) {
+      const id = w & 0xffff;
+      list.nxdnNames.push({ id, name, tf: tfOf(id + NXDN_NAME_FLAG) });
+    } else list.dmrNames.push({ id: w & 0xffffff, name });
+  }
+
+  if (!tgfSize) return list;
+  const keysAt = align4(tgfAt + tgfSize);
+  const keysSize = whole(keysAt, "KEYS", 16, 8, 12);
+  const seen = new Set<string>();
+  for (let i = 0; keysSize && i < u16(keysAt + 6); i++) {
+    const r = keysAt + 16 + 12 * i;
+    const ch = u16(r);
+    const mode = u8(r + 2) === 0 ? "DMR" : "NXDN";
+    const alg = u8(r + 3);
+    const key = alg === 2 ? u8(r + 6) : u16(r + 6);
+    const channel = ch === 0xffff ? "" : (list.channels[ch]?.name ?? "");
+    const k = `${mode},${u8(r + 4)},${channel}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    list.keys.push({ mode, keyId: u8(r + 4), key, channel });
+  }
+  return list;
+}
+
+/** Read the channel list image the radio holds, through a burner in burn
+ *  mode: the image, then each extension after it */
+export async function pullImage(
+  read: (addr: number, size: number) => Promise<Uint8Array>,
+  addr: number,
+  onProgress?: (done: number, total: number) => void,
+): Promise<Uint8Array> {
+  let data: Uint8Array = await read(addr, HEADER_SIZE);
+  if (ascii(data.subarray(0, 4)) !== "OCHL") throw new ListError("the radio has no channel list (no OCHL where it goes)");
+  for (let want = imageExtent(data); want > data.length; want = imageExtent(data)) {
+    if (want > 0x10000) throw new ListError("the radio's channel list is too big to be one: damaged?");
+    const more = await read(addr + data.length, want - data.length);
+    const next = new Uint8Array(want);
+    next.set(data);
+    next.set(more, data.length);
+    data = next;
+    onProgress?.(data.length, want);
+  }
+  return data;
 }
