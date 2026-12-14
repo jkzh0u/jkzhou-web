@@ -460,7 +460,12 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
   const writeLabel = busy && job === "write" ? "writing..." : fwPage ? "write the firmware" : "write the channel list";
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] dark:[color-scheme:dark] 2xl:grid-cols-[minmax(0,1fr)_24rem]">
+    <div
+      className={cn(
+        "dark:[color-scheme:dark]",
+        fwPage ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] 2xl:grid-cols-[minmax(0,1fr)_24rem]" : "space-y-6",
+      )}
+    >
       <div className="min-w-0 space-y-6">
         {fwPage && (
         <div className="grid gap-4 xl:grid-cols-2">
@@ -509,22 +514,14 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
         )}
 
         {!fwPage && (
-        <Card
-          title="channel list"
-          description="pull the list from your radio, open a file, or start from an example. edit it in the table, then write it back, or save it as .h to keep."
-          action={
-            <Segmented
-              label="list view"
-              value={view}
-              options={[
-                ["table", "table"],
-                ["text", "text (.h)"],
-              ]}
-              onChange={(v) => (v === "table" ? showTable() : setView("text"))}
-            />
-          }
-        >
-          <div className="-mx-5 -mt-4 mb-4 space-y-3 border-b px-5 py-3">
+        <Card>
+          <div className="-mx-5 -mt-1 mb-4 space-y-3 border-b px-5 pb-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <h2 className="text-lg font-medium text-foreground">channel list</h2>
+              <p className="text-xs text-muted-foreground">
+                pull it from your radio, edit it here, write it back. save it as .h to keep a copy.
+              </p>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button className={cn(BTN_PRIMARY, "gap-2")} disabled={busy} onClick={pull}>
                 <Radio className="size-4" />
@@ -548,7 +545,7 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
                   start over
                 </button>
               )}
-              <span className="flex flex-wrap gap-2 xl:ml-auto">
+              <span className="flex flex-wrap items-center gap-2 xl:ml-auto">
                 <button type="button" disabled={!text} onClick={() => download(text, `${listName}.h`)} className={BTN}>
                   <Download className="size-3.5" />
                   save .h
@@ -562,6 +559,15 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
                   <Download className="size-3.5" />
                   save .bin
                 </button>
+                <Segmented
+                  label="list view"
+                  value={view}
+                  options={[
+                    ["table", "table"],
+                    ["text", "text (.h)"],
+                  ]}
+                  onChange={(v) => (v === "table" ? showTable() : setView("text"))}
+                />
               </span>
             </div>
             {stats.length > 0 && (
@@ -639,8 +645,12 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
         )}
       </div>
 
-      <Card step={fwPage ? 3 : undefined} title={fwPage ? "write it" : "your radio"} className="self-start lg:sticky lg:top-0">
-        <div className="space-y-5">
+      <Card
+        step={fwPage ? 3 : undefined}
+        title={fwPage ? "write it" : "your radio"}
+        className={fwPage ? "self-start lg:sticky lg:top-0" : undefined}
+      >
+        <div className={fwPage ? "space-y-5" : "grid gap-6 md:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1.4fr]"}>
           {!fwPage && (
           <section className="space-y-2">
             <p className="text-xs font-medium text-muted-foreground">burn mode, for pulling and writing</p>
@@ -654,7 +664,8 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
               <Link href="/projects/c62/flashing#port" className="underline underline-offset-2 hover:text-foreground">
                 driver
               </Link>
-              . only the channel list changes: firmware, settings and calibration stay. the firmware is on the{" "}
+              . only the channel list changes: firmware, settings and calibration stay. listening stops while the
+              radio is in burn mode. the firmware is on the{" "}
               <Link href="/projects/c62/flashing" className="underline underline-offset-2 hover:text-foreground">
                 firmware page
               </Link>
@@ -662,7 +673,6 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
             </p>
           </section>
           )}
-          {!fwPage && <Separator />}
           {fwPage && (
           <section className="space-y-3">
             <p className="text-xs font-medium text-muted-foreground">firmware</p>
@@ -723,18 +733,18 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
           <section className="space-y-2">
             <p className="text-xs font-medium text-muted-foreground">channel list</p>
             {error && listOn ? (
-              <p className="text-destructive">has a problem: see the list on the left.</p>
+              <p className="text-destructive">has a problem: see the list above.</p>
             ) : ready ? (
               <Toggle checked={listOn} disabled={busy} onChange={setListOn}>
                 write it: <span className="text-muted-foreground">{ready.summary}</span>
               </Toggle>
             ) : (
-              <p className="text-muted-foreground">make or open a list on the left to write it.</p>
+              <p className="text-muted-foreground">pull, open or make a list above to write it.</p>
             )}
           </section>
           )}
 
-          <Separator />
+          {fwPage && <Separator />}
 
           <section className="space-y-3">
             {withFirmware && (
@@ -767,7 +777,7 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
             </p>
           </section>
 
-          <Separator />
+          {fwPage && <Separator />}
 
           <section>
             <div className="flex items-center justify-between">
@@ -780,7 +790,12 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
               </span>
             </div>
             <Progress value={percent} className="mt-2 h-1.5" />
-            <div className="mt-3 h-56 overflow-y-auto rounded-md border bg-muted/30 p-3 font-mono text-xs leading-relaxed text-muted-foreground lg:h-72">
+            <div
+              className={cn(
+                "mt-3 overflow-y-auto rounded-md border bg-muted/30 p-3 font-mono text-xs leading-relaxed text-muted-foreground",
+                fwPage ? "h-56 lg:h-72" : "h-40",
+              )}
+            >
               {log.length === 0 && <p>ready.</p>}
               {log.map((line, i) => (
                 <p key={i} className={step === "failed" && i === log.length - 1 ? "text-destructive" : ""}>

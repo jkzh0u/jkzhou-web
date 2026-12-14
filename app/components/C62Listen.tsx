@@ -2450,18 +2450,18 @@ export default function C62Listen() {
                       </button>
                     </div>
                   )}
-                  <p className="max-w-3xl text-muted-foreground">
-                    {page === "firmware"
-                      ? "back up the radio and write a new Super62. your channel list and settings stay."
-                      : "pull the channel list off your radio, edit it here, and write it back. the firmware and settings stay."}{" "}
-                    the radio has to be in burn mode, so the listening stops while you flash: connect again once the radio is
-                    back on. step by step with cskburn is on the{" "}
-                    <Link href="/projects/c62/flashing" className="underline underline-offset-2 hover:text-foreground">
-                      flashing page
-                    </Link>
-                    .
-                  </p>
-                  <div className="mt-6">
+                  {page === "firmware" && (
+                    <p className="mb-6 max-w-3xl text-muted-foreground">
+                      back up the radio and write a new Super62. your channel list and settings stay. the radio has to be in
+                      burn mode, so the listening stops while you flash: connect again once the radio is back on. step by step
+                      with cskburn is on the{" "}
+                      <Link href="/projects/c62/flashing" className="underline underline-offset-2 hover:text-foreground">
+                        flashing page
+                      </Link>
+                      .
+                    </p>
+                  )}
+                  <div>
                     <C62Loader part={page === "firmware" ? "firmware" : "channels"} />
                   </div>
                 </div>
