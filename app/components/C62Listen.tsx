@@ -1747,6 +1747,9 @@ export default function C62Listen() {
           {connected && !fresh && (
             <span className="text-xs text-amber-300">nothing from the radio yet: is it on, with a build that has the PC link?</span>
           )}
+          {connected && fresh && f.bc === "1" && (
+            <span className="text-xs text-amber-300">broadcast fm isn&apos;t sent over the cable: it goes straight to the radio&apos;s speaker</span>
+          )}
           <div className="ml-auto flex items-center gap-3">
             {battery !== null && <span className="font-mono text-xs text-muted-foreground">{battery}%</span>}
             <Button
@@ -2450,7 +2453,7 @@ export default function C62Listen() {
                   <p className="max-w-3xl text-muted-foreground">
                     {page === "firmware"
                       ? "back up the radio and write a new Super62. your channel list and settings stay."
-                      : "make, open or edit your channel list and write it. the firmware and settings stay."}{" "}
+                      : "pull the channel list off your radio, edit it here, and write it back. the firmware and settings stay."}{" "}
                     the radio has to be in burn mode, so the listening stops while you flash: connect again once the radio is
                     back on. step by step with cskburn is on the{" "}
                     <Link href="/projects/c62/flashing" className="underline underline-offset-2 hover:text-foreground">

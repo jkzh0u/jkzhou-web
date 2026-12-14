@@ -48,6 +48,7 @@ const GROUPS: { title: string; items: Setting[] }[] = [
   {
     title: "radio",
     items: [
+      { key: "spk", label: "speaker boost", kind: "options", options: [[0, "1"], [1, "2"], [2, "3"]] },
       { key: "tp", label: "talk permit", kind: "options", options: PERMIT.map((p, i): Option => [i, p]) },
       { key: "rog", label: "roger beep", kind: "options", options: ROGER.map((r, i): Option => [i, r]) },
       { key: "vox", label: "VOX", kind: "options", options: vox },

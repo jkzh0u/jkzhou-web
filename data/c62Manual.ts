@@ -90,6 +90,16 @@ export const manual: ManualSection[] = [
         ],
       },
       {
+        id: "channel-edit",
+        title: "channel edit",
+        paragraphs: [
+          "Menu › Channel edit keeps up to 200 of your own channels on the radio, M1 to M200, in any mode: FM, DMR, NXDN, P25, TETRA and M17. they come after the channel list's channels in memory mode, and stay through new firmware and channel lists.",
+          "{up} / {down} go through the slots, {*} / {#} jump ten. {green} on a slot shows what you can do with it: edit, go to channel, replace with current (the channel or VFO you're on, with its codes), or delete ({green} twice). an empty slot offers a new channel or save current here.",
+          "in the form, {up} / {down} pick a row. {green} on a row lets you change it with {up} / {down}, and {green} again when done. {green} on name types a name. on RX, TX or TX talkgroup, type the number with the keypad and press {green}: 44600625 is 446.00625 MHz. save to M5 at the bottom writes it, and {red} leaves without saving.",
+          "FM channels keep their width, power and tones. DMR and NXDN channels keep the colour code or RAN to receive and send, and the talkgroup to call. M17 keeps its CAN. these become the radio's settings when you go to the channel.",
+        ],
+      },
+      {
         id: "tetra-screen",
         title: "T: TETRA (receive only)",
         paragraphs: [
@@ -328,10 +338,10 @@ export const manual: ManualSection[] = [
         id: "notes",
         title: "good to know",
         paragraphs: [
-          "the radio remembers your frequency, mode and settings about 5 seconds after you change them. if you switch off sooner, the change is lost.",
+          "the radio remembers your frequency, mode and settings about 5 seconds after you change them, or 1 second after you leave the settings menu. if you switch off sooner, the change is lost.",
           "it always starts in VFO mode, on the frequency you were last on.",
           "modes you don't use can be turned off in Menu › Settings › Radio. side key + {5}, scan and the saved calls skip them. FM is always on.",
-          "the volume knob sets volume in hardware, so there's no on-screen volume bar.",
+          "the volume knob sets volume in hardware, so there's no on-screen volume bar. if it's too quiet at full volume, Menu › Settings › Radio › Speaker boost goes up to 3. broadcast FM can't be boosted.",
         ],
       },
     ],
