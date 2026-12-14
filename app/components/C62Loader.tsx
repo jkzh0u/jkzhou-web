@@ -519,13 +519,17 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <h2 className="text-lg font-medium text-foreground">channel list</h2>
               <p className="text-xs text-muted-foreground">
-                pull it from your radio, edit it here, write it back. save it as .h to keep a copy.
+                pull, edit, write back. save a .h to keep a copy.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button className={cn(BTN_PRIMARY, "gap-2")} disabled={busy} onClick={pull}>
                 <Radio className="size-4" />
                 {busy && job === "pull" ? "reading the radio..." : "pull from the radio"}
+              </Button>
+              <Button className={cn(BTN_PRIMARY, "gap-2")} disabled={!canWrite} onClick={write}>
+                <Zap className="size-4" />
+                {writeLabel}
               </Button>
               <label className={BTN}>
                 <FolderOpen className="size-3.5" />
@@ -653,21 +657,16 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
         <div className={fwPage ? "space-y-5" : "grid gap-6 md:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1.4fr]"}>
           {!fwPage && (
           <section className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">burn mode, for pulling and writing</p>
+            <p className="text-xs font-medium text-muted-foreground">burn mode</p>
             <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
-              <li>plug in the programming cable.</li>
-              <li>with the radio off, hold the lower side key and turn it on. the screen stays dark.</li>
-              <li>pull or write, then pick the cable&apos;s port.</li>
+              <li>cable in, radio off.</li>
+              <li>hold the lower side key, turn it on (screen stays dark).</li>
+              <li>pull or write, pick the port.</li>
             </ol>
             <p className="text-xs text-muted-foreground">
-              windows may need the cable&apos;s{" "}
+              only the channel list changes. windows may need the{" "}
               <Link href="/projects/c62/flashing#port" className="underline underline-offset-2 hover:text-foreground">
                 driver
-              </Link>
-              . only the channel list changes: firmware, settings and calibration stay. listening stops while the
-              radio is in burn mode. the firmware is on the{" "}
-              <Link href="/projects/c62/flashing" className="underline underline-offset-2 hover:text-foreground">
-                firmware page
               </Link>
               .
             </p>
@@ -739,7 +738,7 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
                 write it: <span className="text-muted-foreground">{ready.summary}</span>
               </Toggle>
             ) : (
-              <p className="text-muted-foreground">pull, open or make a list above to write it.</p>
+              <p className="text-muted-foreground">pull, open or make a list first.</p>
             )}
           </section>
           )}
@@ -757,10 +756,12 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
                 I&apos;ve backed up this radio.
               </Toggle>
             )}
-            <Button className={cn(BTN_PRIMARY, "w-full")} disabled={!canWrite} onClick={write}>
-              <Zap className="size-4" />
-              {writeLabel}
-            </Button>
+            {fwPage && (
+              <Button className={cn(BTN_PRIMARY, "w-full")} disabled={!canWrite} onClick={write}>
+                <Zap className="size-4" />
+                {writeLabel}
+              </Button>
+            )}
             {job === "write" && step === "failed" && log.length > 0 && (
               <p className="text-destructive">{log[log.length - 1]}</p>
             )}
@@ -773,7 +774,7 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
               {withFirmware
                 ? "about a minute, two with the DSP. keep this page open; if it stops, write it again from burn mode."
                 : "a few seconds."}{" "}
-              settings and calibration aren&apos;t touched.
+              settings and calibration stay.
             </p>
           </section>
 

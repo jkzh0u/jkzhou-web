@@ -1779,9 +1779,11 @@ export default function C62Listen() {
                 disconnect
               </Button>
             ) : (
-              <Button className={BTN_PRIMARY} onClick={() => void connect()}>
-                connect with cable
-              </Button>
+              view !== "channels" && (
+                <Button className={BTN_PRIMARY} onClick={() => void connect()}>
+                  connect with cable
+                </Button>
+              )
             )}
           </div>
         </header>
