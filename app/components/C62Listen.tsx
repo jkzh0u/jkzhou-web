@@ -1748,7 +1748,9 @@ export default function C62Listen() {
             <span className="text-xs text-amber-300">nothing from the radio yet: is it on, with a build that has the PC link?</span>
           )}
           {connected && fresh && f.bc === "1" && (
-            <span className="text-xs text-amber-300">broadcast fm isn&apos;t sent over the cable: it goes straight to the radio&apos;s speaker</span>
+            <span className="rounded border border-amber-400/60 bg-amber-400/10 px-2 py-1 text-xs font-semibold text-amber-300">
+              broadcast fm doesn&apos;t work here: it plays on the radio&apos;s speaker only, nothing comes over the cable
+            </span>
           )}
           <div className="ml-auto flex items-center gap-3">
             {battery !== null && <span className="font-mono text-xs text-muted-foreground">{battery}%</span>}
@@ -1960,10 +1962,18 @@ export default function C62Listen() {
                     </>
                   ) : (
                     <>
-                      <p className="font-mono text-xs text-muted-foreground">{connected ? (tetra ? "on the cell" : "listening") : "not connected"}</p>
+                      <p className="font-mono text-xs text-muted-foreground">{connected ? (tetra ? "on the cell" : fresh && f.bc === "1" ? "broadcast fm: radio speaker only" : "listening") : "not connected"}</p>
                       <p className={`mt-3 text-4xl font-semibold ${movedRecently ? "text-emerald-300" : "text-foreground"}`}>
                         {fresh ? cellName || "--" : connected ? "waiting for the radio" : "connect the radio to start"}
                       </p>
+                      {connected && fresh && f.bc === "1" && (
+                        <div className="mt-4 rounded border border-amber-400/60 bg-amber-400/10 p-3 text-sm text-amber-200">
+                          <p className="font-semibold">no audio or text here for broadcast fm</p>
+                          <p className="mt-1">
+                            the radio plays it on its own speaker and doesn&apos;t send it over the cable, so this page can&apos;t play, record or show it. listen on the radio itself, or switch to a mode this page can follow.
+                          </p>
+                        </div>
+                      )}
                       {movedRecently && inf.pdln && <p className="mt-2 text-lg text-muted-foreground">moved from {inf.pdln}</p>}
                       {!connected && (
                         <p className="mt-3 max-w-xl text-muted-foreground">
