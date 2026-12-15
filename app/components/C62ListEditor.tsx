@@ -454,13 +454,13 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
                     value={c.mode}
                     onChange={(e) => {
                       const mode = e.target.value as Mode;
-                      setChannel(i, { ...newChannel(mode), name: c.name, rx: c.rx, width: mode === "NXDN" || mode === "P25" ? 12500 : 25000 });
+                      setChannel(i, { ...newChannel(mode), name: c.name, rx: c.rx, width: mode === "NXDN" || mode === "P25" || mode === "DSTAR" || mode === "YSF" ? 12500 : 25000 });
                     }}
                     className={SELECT}
                   >
                     {MODES.map((m) => (
                       <option key={m} value={m}>
-                        {m}
+                        {m === "DSTAR" ? "D-STAR" : m}
                       </option>
                     ))}
                   </select>
@@ -477,7 +477,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
                   />
                 </td>
               </tr>
-              {(c.mode === "FM" || c.mode === "DMR" || c.mode === "NXDN") && (
+              {(c.mode === "FM" || c.mode === "DMR" || c.mode === "NXDN" || c.mode === "P25" || c.mode === "DSTAR" || c.mode === "YSF") && (
                 <tr>
                   <td />
                   <td colSpan={4} className="px-1 pb-2">
@@ -502,12 +502,30 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
                         <ToneInput label="tx" value={c.txTone} onChange={(txTone) => setChannel(i, { txTone })} />
                       </div>
                     )}
-                    {(c.mode === "DMR" || c.mode === "NXDN") && (
+                    {(c.mode === "DMR" || c.mode === "NXDN" || c.mode === "P25" || c.mode === "DSTAR" || c.mode === "YSF") && (
                       <div className="flex items-center gap-3">
-                        <label className="inline-flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground" title={`builds with ${c.mode} transmit only`}>
+                        <label className="inline-flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground" title={`builds with ${c.mode === "DSTAR" ? "D-STAR" : c.mode} transmit only`}>
                           <input type="checkbox" className="cursor-pointer accent-foreground" checked={c.dmrTx} onChange={(e) => setChannel(i, { dmrTx: e.target.checked, cps: false })} />
                           transmit (simplex)
                         </label>
+                        {c.mode === "P25" && c.dmrTx && (
+                          <>
+                            <input
+                              value={c.p25Tg || ""}
+                              onChange={(e) => setChannel(i, { p25Tg: Math.min(65535, Number(e.target.value.replace(/\D/g, "")) || 0) })}
+                              placeholder="talkgroup"
+                              title="this channel's talkgroup; empty: Settings › P25"
+                              className={`${INPUT} max-w-28 font-mono`}
+                            />
+                            <input
+                              value={c.p25Id || ""}
+                              onChange={(e) => setChannel(i, { p25Id: Math.min(16777215, Number(e.target.value.replace(/\D/g, "")) || 0) })}
+                              placeholder="radio ID"
+                              title="this channel's radio ID; empty: Settings › P25"
+                              className={`${INPUT} max-w-28 font-mono`}
+                            />
+                          </>
+                        )}
                         {c.mode === "DMR" && (
                           <input
                             value={c.key}

@@ -1,6 +1,7 @@
 // The C62 channel list compiler, in the browser: a port of Super62's
 // scripts/chlist.py (GPL-3.0-or-later), the same entries and the same image
-// byte for byte. NXDN_CHANNEL, NXDN_ID, P25_CHANNEL and P25_TG entries are
+// byte for byte. NXDN_CHANNEL, NXDN_ID, P25_CHANNEL, P25_TG, DSTAR_CHANNEL and YSF_CHANNEL
+// entries are
 // left out unless asked for, as the released firmware has no NXDN or P25 mode.
 
 export class ListError extends Error {}
@@ -15,6 +16,8 @@ const OPMODES: Record<string, number> = {
   OPMODE_TETRA: 4,
   OPMODE_NXDN: 5,
   OPMODE_P25: 6,
+  OPMODE_DSTAR: 7,
+  OPMODE_YSF: 8,
 };
 const BW_12_5 = 0;
 const BW_25 = 1;
@@ -66,6 +69,8 @@ const MACROS = [
   "NXDN_ID",
   "P25_CHANNEL",
   "P25_TG",
+  "DSTAR_CHANNEL",
+  "YSF_CHANNEL",
   "KEY",
 ];
 /** NXDN names sit with the DMR ones, marked in the ID's top byte */
@@ -332,6 +337,8 @@ type Channel = {
   rxt: number;
   txt: number;
   tflags: number;
+  // The 2 spare bytes: a P25 channel's radio ID, high 16 bits
+  ext?: number;
 };
 
 type Parsed = {
@@ -349,6 +356,7 @@ type Parsed = {
   pkeys: { channel: number; proto: number; alg: number; keyId: number; key: Uint8Array }[];
   skippedNxdn: number;
   skippedP25: number;
+  skippedDv: number;
 };
 
 const WANT: Record<string, number> = {
@@ -364,6 +372,8 @@ const WANT: Record<string, number> = {
   NXDN_ID: 2,
   P25_CHANNEL: 2,
   P25_TG: 2,
+  DSTAR_CHANNEL: 2,
+  YSF_CHANNEL: 2,
 };
 
 /** A P25 talkgroup's flags: P25_SKIP, P25_ENC, P25_PRIORITY(n), TF(ID),
@@ -406,6 +416,7 @@ function parse(text: string, nxdn: boolean): Parsed {
     pkeys: [],
     skippedNxdn: 0,
     skippedP25: 0,
+    skippedDv: 0,
   };
   const filters = new Map<string, number>();
   const items = entries(text);
@@ -437,7 +448,23 @@ function parse(text: string, nxdn: boolean): Parsed {
       tgMask = Number(m);
       args = all.slice(0, -1);
     }
-    if ((name === "DMR_CHANNEL" || name === "NXDN_CHANNEL") && all.length === WANT[name] + 1) {
+    // P25 channels: TX may follow, then the talkgroup and radio ID
+    let p25Tx: [number, number] | null = null;
+    if (name === "P25_CHANNEL" && (all.length === WANT[name] + 1 || all.length === WANT[name] + 3)) {
+      const w = all[WANT[name]].trim();
+      if (w !== "TX") throw new ListError(`line ${line}: '${w}': TX`);
+      let tg = 0;
+      let id = 0;
+      if (all.length === WANT[name] + 3) {
+        tg = Number(num(all[WANT[name] + 1], line));
+        id = Number(num(all[WANT[name] + 2], line));
+        if (!(tg >= 1 && tg <= 65535)) throw new ListError(`line ${line}: talkgroup ${tg}: 1 to 65535`);
+        if (!(id >= 1 && id < 1 << 24)) throw new ListError(`line ${line}: radio ID ${id}: 1 to 16777215`);
+      }
+      p25Tx = [tg, id];
+      args = all.slice(0, WANT[name]);
+    }
+    if ((name === "DMR_CHANNEL" || name === "NXDN_CHANNEL" || name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") && all.length === WANT[name] + 1) {
       txWord = all[all.length - 1].trim();
       const words = name === "NXDN_CHANNEL" ? ["TX", "RX_ONLY", "CC", "TRUNK"] : ["TX", "RX_ONLY"];
       if (!words.includes(txWord))
@@ -455,12 +482,17 @@ function parse(text: string, nxdn: boolean): Parsed {
       if (name === "P25_CHANNEL") out.skippedP25++;
       continue;
     }
+    if ((name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") && !nxdn) {
+      if (args.length !== WANT[name]) throw new ListError(`line ${line}: ${name} takes ${WANT[name]} arguments`);
+      out.skippedDv++;
+      continue;
+    }
     if (args.length !== WANT[name]) throw new ListError(`line ${line}: ${name} takes ${WANT[name]} arguments`);
     if (name === "CPS_CHANNEL") {
       const freq = freqOf(args[1], line);
       const mode = Number(num(args[2], line));
       const known = Object.values(OPMODES).filter(
-        (m) => nxdn || (m !== OPMODES.OPMODE_NXDN && m !== OPMODES.OPMODE_P25),
+        (m) => nxdn || m < OPMODES.OPMODE_NXDN,
       );
       if (!known.includes(mode)) throw new ListError(`line ${line}: unknown mode ${args[2]}`);
       out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode, bw: BW_25, flags: RX_ONLY, rxt: 0, txt: 0, tflags: 0 });
@@ -527,7 +559,25 @@ function parse(text: string, nxdn: boolean): Parsed {
       out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_NXDN, bw: BW_12_5, flags, rxt: 0, txt: 0, tflags: 0 });
     } else if (name === "P25_CHANNEL") {
       const freq = freqOf(args[1], line);
-      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_P25, bw: BW_12_5, flags: RX_ONLY, rxt: 0, txt: 0, tflags: 0 });
+      // Transmits: its talkgroup in the tone bytes, its radio ID in the tone
+      // flags and the 2 spare bytes (0: Settings > P25), as chlist.py
+      const [tg, id] = p25Tx ?? [0, 0];
+      out.channels.push({
+        rx: freq,
+        tx: freq,
+        name: str(args[0], line),
+        mode: OPMODES.OPMODE_P25,
+        bw: BW_12_5,
+        flags: p25Tx ? 0 : RX_ONLY,
+        rxt: tg & 0xff,
+        txt: tg >> 8,
+        tflags: id & 0xff,
+        ext: id >>> 8,
+      });
+    } else if (name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") {
+      const freq = freqOf(args[1], line);
+      const mode = name === "DSTAR_CHANNEL" ? OPMODES.OPMODE_DSTAR : OPMODES.OPMODE_YSF;
+      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode, bw: BW_12_5, flags: txWord === "TX" ? 0 : RX_ONLY, rxt: 0, txt: 0, tflags: 0 });
     } else if (name === "DMR_ID") {
       const ident = num(args[0], line);
       if (ident < BigInt(1) || ident >= BigInt(1) << BigInt(24)) throw new ListError(`line ${line}: DMR ID ${args[0]}: 1 to 16777215`);
@@ -789,6 +839,7 @@ export type BuildResult = {
   dmrNames: number;
   skippedNxdn: number;
   skippedP25: number;
+  skippedDv: number;
 };
 
 /**
@@ -810,7 +861,7 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
     body.u8(c.rxt);
     body.u8(c.txt);
     body.u8(c.tflags);
-    body.zeros(2);
+    body.u16(c.ext ?? 0);
   }
   for (const name of p.filterNames) body.u32(strings.ref(name));
   for (const id of p.ids) {
@@ -876,7 +927,7 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
   if (image.length > MAX_IMAGE_SIZE)
     throw new ListError(`image of ${image.length} bytes: at most ${MAX_IMAGE_SIZE}`);
 
-  const names: Record<number, string> = { 1: "FM", 2: "DMR", 3: "M17", 4: "TETRA", 5: "NXDN", 6: "P25" };
+  const names: Record<number, string> = { 1: "FM", 2: "DMR", 3: "M17", 4: "TETRA", 5: "NXDN", 6: "P25", 7: "D-STAR", 8: "YSF" };
   const modes: Record<string, number> = {};
   for (const c of p.channels) modes[names[c.mode]] = (modes[names[c.mode]] ?? 0) + 1;
   return {
@@ -887,6 +938,7 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
     dmrNames: p.dmr.size,
     skippedNxdn: p.skippedNxdn,
     skippedP25: p.skippedP25,
+    skippedDv: p.skippedDv,
   };
 }
 

@@ -48,8 +48,8 @@ function summarize(r: BuildResult): Ready {
     image: r.image,
     summary: `${r.channels} channels${modes ? ` (${modes})` : ""}${extra.length ? `, ${extra.join(", ")}` : ""}. ${r.image.length} bytes.`,
     warning:
-      r.skippedNxdn || r.skippedP25
-        ? `${[r.skippedNxdn ? `${r.skippedNxdn} NXDN` : "", r.skippedP25 ? `${r.skippedP25} P25` : ""].filter(Boolean).join(" and ")} channels left out: the released firmware has no NXDN or P25 mode.`
+      r.skippedNxdn || r.skippedP25 || r.skippedDv
+        ? `${[r.skippedNxdn ? `${r.skippedNxdn} NXDN` : "", r.skippedP25 ? `${r.skippedP25} P25` : "", r.skippedDv ? `${r.skippedDv} D-STAR/YSF` : ""].filter(Boolean).join(" and ")} channels left out: the released firmware has no ${r.skippedDv ? "D-STAR or YSF" : "NXDN or P25"} mode.`
         : undefined,
   };
 }

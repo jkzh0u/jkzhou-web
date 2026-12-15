@@ -84,10 +84,29 @@ export const manual: ManualSection[] = [
           "{0} opens the call history: what was heard, newest first. in memory mode, once you've typed a first digit, {0} is a digit, so you can still go to channel 10.",
           "long {0} scans: your channels in memory mode, or the band in VFO mode. set the squelch above off first, or it stops on the first channel. {up} / {down} change direction, PTT talks on the channel it stopped on, and any other key stops it.",
           "long {*} is fast copy: key up another radio right next to this one. the C62 shows its frequency and tone, and {green} keeps them. it works in D, N and P too, for the frequency only.",
-          "side key + {0} opens the spectrum view.",
+          "side key + {0} opens the spectrum view: the band around you as bars, with a colour waterfall of the last sweeps under them, newest on top. a short burst, like a DMR radio keying up, stays visible there after the bars drop.",
           "the frequency (the channel name in memory mode) turns green when the squelch opens and red while you transmit. line 1 shows the bandwidth, tones, repeater shift and power. Receiving S9 under the frequency shows signal strength while the squelch is open.",
           "SIG is the signal, with an amber tick where the squelch opens. SQL is your squelch setting, and shows MIC while you transmit.",
         ],
+      },
+      {
+        id: "dual-watch",
+        title: "dual-watch and range scan",
+        paragraphs: [
+          "dual-watch listens to a second frequency while you stay on your channel. every 2 seconds the radio looks at the watch frequency for a quarter of a second. if something is there, it stays and plays it, and PTT answers on that frequency. 2 seconds after it goes quiet, it goes back to your channel. the screen shows DW at the top, and Watch with the frequency while it's there.",
+          "it works in FM, in VFO and memory mode. it doesn't look while your own channel is receiving, while you transmit, scan or are in a menu. you'll hear a short gap on your channel each time it looks.",
+          "range scan limits the VFO scan (long {0} in VFO mode) to the frequencies you set, in the step you choose.",
+        ],
+        table: {
+          columns: ["setting", "Menu › Settings › Radio"],
+          rows: [
+            ["Dual-Watch", "on or off"],
+            ["Watch freq", "the second frequency. {green}, then type it without the point (4625625 is 462.5625 MHz), or {up} / {down} from the one you're on. {0} clears it"],
+            ["Scan from / Scan to", "the range the VFO scan covers. not set: the band's start or end"],
+            ["Scan step", "the VFO step, or 1 to 100 kHz"],
+          ],
+        },
+        note: "the [console](/projects/c62/listen) has these in its settings, with the frequencies in MHz.",
       },
       {
         id: "channel-edit",
@@ -123,7 +142,7 @@ export const manual: ManualSection[] = [
         id: "m17-screen",
         title: "M17",
         paragraphs: [
-          "the open digital ham mode, built in from OpenRTX. calls show the caller's callsign. set your callsign and destination in Menu › Settings › M17.",
+          "the open digital ham mode, built in from OpenRTX. calls show the caller's callsign. set your callsign in Menu › Settings › Radio (D-STAR and YSF send it too) and the destination in Menu › Settings › M17.",
         ],
       },
     ],
@@ -162,6 +181,15 @@ export const manual: ManualSection[] = [
           "to see names instead of numbers, add them to your channel list with DMR_ID. one line per talkgroup or radio, then build and flash the list again:",
           { code: "DMR_ID(3020, \"Ontario\")\nDMR_ID(3021234, \"Bob\")" },
           "names show on the main screen, in the call history and in recent calls. numbers without a name show as numbers.",
+          "many radios also send their own name or callsign with each call (the talker alias). when one does, the C62 shows it after from, in place of the number, a second or two into the call.",
+        ],
+      },
+      {
+        id: "contacts",
+        title: "contacts: picking the talkgroup to call",
+        paragraphs: [
+          "Menu › Contacts lists the talkgroups in your channel list for the mode you're in: DMR_ID names in D, NXDN names in N, P25_TG names in P. the one you call now is marked >.",
+          "{green} on one makes it the talkgroup you transmit to in that mode, the same as setting Talkgroup in Menu › Settings.",
         ],
       },
       {
@@ -291,8 +319,50 @@ export const manual: ManualSection[] = [
         title: "voice (your own build)",
         paragraphs: [
           "the released firmware shows P25 calls but plays them silent: the voice codec is left out with DMR's. build with -DC62_DMR_VOICE=ON to hear them. see build your own on the [flashing page](/projects/c62/flashing).",
-          "P mode can't transmit.",
         ],
+      },
+      {
+        id: "p25-tx",
+        title: "transmitting",
+        paragraphs: [
+          "PTT in P mode sends a P25 Phase 1 group call, radio to radio, on the VFO or a P25 channel that isn't receive only. it hasn't been tested with a real P25 radio yet.",
+          "set it up in Menu › Settings › P25, or pick a talkgroup in Menu › Contacts:",
+        ],
+        table: {
+          columns: ["setting", "what to set"],
+          rows: [
+            ["Talkgroup", "the talkgroup you call. 0: talkgroup 1"],
+            ["Radio ID", "your own unit ID. 0: 1"],
+            ["Power", "1, 2.5 or 5 W"],
+          ],
+        },
+        note: "the radio transmits on any frequency you tune. transmit only where your licence allows.",
+      },
+    ],
+  },
+  {
+    id: "dstar-ysf",
+    heading: "S and Y: D-STAR and YSF",
+    pages: [
+      {
+        id: "dstar",
+        title: "D-STAR",
+        paragraphs: [
+          "S mode receives D-STAR, the ICOM digital voice used on many ham repeaters. long {5} steps through the modes to it.",
+          "a call shows who it's for (CQCQCQ for everyone) large, the caller's callsign and suffix below, and the repeater it came through. the message the caller set (20 characters) goes on the top line once it's in.",
+          "if you tune in mid-call, the callsign comes from the data sent along with the voice: it can take a second or two, and the screen says late.",
+          "{red} during a call silences it until it ends. the radio only receives in S mode: PTT does nothing.",
+        ],
+      },
+      {
+        id: "ysf",
+        title: "YSF",
+        paragraphs: [
+          "Y mode receives Yaesu System Fusion (C4FM). it plays the digital voice DN mode that most Yaesu radios use, and shows the caller, who it's for (usually ALL) and the DG-ID.",
+          "calls in the full rate VW mode show their callsigns but aren't played.",
+          "{red} during a call silences it until it ends. the radio only receives in Y mode: PTT does nothing.",
+        ],
+        note: "neither mode has been tested on air yet.",
       },
     ],
   },

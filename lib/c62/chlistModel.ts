@@ -19,7 +19,7 @@ import {
   TF_SAVE,
 } from "./chlist";
 
-export const MODES = ["FM", "DMR", "M17", "TETRA", "NXDN", "P25"] as const;
+export const MODES = ["FM", "DMR", "M17", "TETRA", "NXDN", "P25", "DSTAR", "YSF"] as const;
 export type Mode = (typeof MODES)[number];
 
 export type Channel = {
@@ -41,6 +41,9 @@ export type Channel = {
   key: string;
   /** NXDN: a trunked system's control channel (CC) or traffic channel (TRUNK) */
   trunk: "" | "CC" | "TRUNK";
+  /** P25 with transmit: the channel's own talkgroup and radio ID, 0 for Settings > P25's */
+  p25Tg?: number;
+  p25Id?: number;
 };
 
 export type Flags = {
@@ -117,6 +120,8 @@ const MODE_OF: Record<number, Mode> = {
   [OPMODES.OPMODE_TETRA]: "TETRA",
   [OPMODES.OPMODE_NXDN]: "NXDN",
   [OPMODES.OPMODE_P25]: "P25",
+  [OPMODES.OPMODE_DSTAR]: "DSTAR",
+  [OPMODES.OPMODE_YSF]: "YSF",
 };
 
 const ascii = (b: Uint8Array) => String.fromCharCode(...b);
@@ -212,7 +217,19 @@ export function readList(text: string): ChannelList {
         trunk: word === "CC" || word === "TRUNK" ? word : "",
       });
     } else if (name === "P25_CHANNEL") {
-      list.channels.push({ ...newChannel("P25"), name: s(0), rx: n(args[1], line), width: 12500 });
+      const tx = (args[2] ?? "").trim() === "TX";
+      list.channels.push({
+        ...newChannel("P25"),
+        name: s(0),
+        rx: n(args[1], line),
+        width: 12500,
+        dmrTx: tx,
+        p25Tg: tx && args.length >= 5 ? n(args[3], line) : 0,
+        p25Id: tx && args.length >= 5 ? n(args[4], line) : 0,
+      });
+    } else if (name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") {
+      const mode = name === "DSTAR_CHANNEL" ? "DSTAR" : "YSF";
+      list.channels.push({ ...newChannel(mode), name: s(0), rx: n(args[1], line), width: 12500, dmrTx: (args[2] ?? "").trim() === "TX" });
     } else if (name === "TETRA_ID") {
       list.talkgroups.push({
         ssi: n(args[0], line),
@@ -278,7 +295,12 @@ function writeChannel(c: Channel): string {
     if (c.mode === "DMR") return `DMR_CHANNEL(${name}, ${c.rx}, ${quote(c.key)}${c.dmrTx ? "" : ", RX_ONLY"})`;
     return `NXDN_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : c.trunk ? `, ${c.trunk}` : ""})`;
   }
-  if (c.mode === "P25" && !c.cps) return `P25_CHANNEL(${name}, ${c.rx})`;
+  if (c.mode === "P25" && !c.cps) {
+    if (!c.dmrTx) return `P25_CHANNEL(${name}, ${c.rx})`;
+    const own = c.p25Tg && c.p25Id ? `, ${c.p25Tg}, ${c.p25Id}` : "";
+    return `P25_CHANNEL(${name}, ${c.rx}, TX${own})`;
+  }
+  if ((c.mode === "DSTAR" || c.mode === "YSF") && !c.cps) return `${c.mode}_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : ""})`;
   return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
 }
 
@@ -430,12 +452,17 @@ export function readImage(data: Uint8Array): ChannelList {
       c.width = bw === BW_25 ? 25000 : 12500;
       c.rxTone = toneOf(u8(at + 15), !!(tf & RX_DCS), !!(tf & RX_DCS_INV));
       c.txTone = toneOf(u8(at + 16), !!(tf & TX_DCS), !!(tf & TX_DCS_INV));
-    } else if (mode === "DMR" || mode === "NXDN" || mode === "P25") {
+    } else if (mode === "DMR" || mode === "NXDN" || mode === "P25" || mode === "DSTAR" || mode === "YSF") {
       if (bw === BW_25) c.cps = true;
       else {
         c.width = mode === "DMR" ? 25000 : 12500;
         if (mode === "NXDN") c.trunk = flags & CONTROL ? "CC" : flags & TRAFFIC ? "TRUNK" : "";
-        if (mode !== "P25") c.dmrTx = !(flags & RX_ONLY);
+        c.dmrTx = !(flags & RX_ONLY);
+        if (mode === "P25" && c.dmrTx) {
+          // Its own talkgroup (tone bytes) and radio ID (tone flags, spare bytes)
+          c.p25Tg = u8(at + 15) | (u8(at + 16) << 8);
+          c.p25Id = tf | (u16(at + 18) << 8);
+        }
       }
     } else c.cps = true;
     list.channels.push(c);

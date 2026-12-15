@@ -594,6 +594,11 @@ function drawFm(g: Gfx, d: ScreenData, f: Frame) {
     f.note = "VOX";
     f.noteActive = true;
   }
+  // Dual-Watch on (settings dw, dwf)
+  if (n(d.set?.dw) !== 0 && n(d.set?.dwf) !== 0) {
+    f.note = n(d.set?.vox) !== 0 ? "VOX DW" : "DW";
+    f.noteActive = true;
+  }
   if (rx) raise(f, 1);
 
   const freq = mhz5(tx ? txHz : rxHz);
@@ -609,7 +614,9 @@ function drawFm(g: Gfx, d: ScreenData, f: Frame) {
   if (tx && memory) text = `TX ${freq}`;
   else if (tx) text = "Transmitting";
   else if (rx) text = `Receiving  S${slevel}`;
-  smallLine(g, SMALL_Y, tx ? TX : rx ? VOICE : MUTED, text);
+  // Dual-Watch stopped on its frequency: heard, or answered, there
+  if (n(st.wf) !== 0) text = `Watch ${mhz5(n(st.wf))}`;
+  smallLine(g, SMALL_Y, tx ? TX : rx || n(st.wf) !== 0 ? VOICE : MUTED, text);
 
   const sql = n(d.set?.sql);
   if (tx) meter(f, "SIG", slevel, "MIC", 0, true);
@@ -713,7 +720,8 @@ function drawDigitalCall(g: Gfx, d: ScreenData, f: Frame, place: string) {
     dst: ids ? `${st.g === "0" ? "To" : "TG"} ${st.dst}` : "Voice",
     dstColor: emergency ? TX : WHITE,
     name: st.dstn,
-    src: st.src ? st.srcn || `ID ${st.src}` : null,
+    // the talker alias the radio sent, else the list name, else the id
+    src: st.src ? st.ta || st.srcn || `ID ${st.src}` : null,
     place,
   };
   cardState(c, st.enc === "1" ? "Encrypted" : null, st.call === "1", n(st.ca) + d.stAge);
@@ -876,6 +884,57 @@ function drawP25(g: Gfx, d: ScreenData, f: Frame) {
     smallLine(g, SMALL_Y, MUTED, `P25 trunked  site ${site[2]}${st.ph2 === "1" ? "  Ph2" : ""}`);
   else if (locked && st.nac !== undefined) smallLine(g, SMALL_Y, MUTED, `P25  NAC ${st.nac.toUpperCase()}`);
   else smallLine(g, SMALL_Y, MUTED, "P25");
+  digitalMeter(f, st);
+}
+
+/** _ui_drawDvMain(): D-STAR (S) and YSF (Y) calls, as P25's card; callsigns, not IDs */
+function drawDv(g: Gfx, d: ScreenData, f: Frame) {
+  const st = d.st;
+  const memory = st.vm === "1";
+  const dstar = st.m === "S";
+  const name = dstar ? "D-STAR" : "YSF";
+  const late = st.late === "1" ? "  late" : "";
+  if (st.tx === "1") {
+    // _ui_drawDvTx(): to whom (CQCQCQ, ALL), from the M17 callsign
+    callCard(g, {
+      label: "TRANSMITTING",
+      labelColor: TX,
+      state: null,
+      stateColor: TX,
+      dst: dstar ? "CQCQCQ" : "ALL",
+      dstColor: TX,
+      src: (d.set?.call || "N0CALL").slice(0, 10),
+      place: `${name}  ${memory ? (st.ch || "").slice(0, 16) : mhz5(n(st.f))}`,
+    });
+    meter(f, "PWR", 0, "MIC", 0, true);
+    return;
+  }
+  if (st.shw === "1") {
+    const place = dstar && st.via ? `via ${st.via}${late}` : dstar ? `D-STAR${late}` : `YSF  DG-ID ${st.dg ?? 0}${late}`;
+    raise(f, 2);
+    const c: Card = {
+      label: st.msg || "VOICE",
+      labelColor: GROUP,
+      state: null,
+      stateColor: MUTED,
+      dst: st.dstn || "Voice",
+      dstColor: WHITE,
+      name: undefined,
+      src: st.ta || null,
+      place,
+    };
+    cardState(c, null, st.call === "1", n(st.ca) + d.stAge);
+    callCard(g, c);
+    digitalMeter(f, st);
+    return;
+  }
+  const locked = st.lock === "1";
+  heardLine(g, d, name, !d.lastHeard && locked ? [["Carrier", MUTED]] : []);
+  const hz = n(st.f);
+  if (memory) bigLine(g, BIG_Y, "u16", 0, null, WHITE, st.ch || "", WHITE);
+  else bigFreq(g, BIG_Y, hz, WHITE);
+  if (memory) smallLine(g, SMALL_Y, MUTED, `Ch ${st.cn ?? ""}  ${mhz5(hz)}`);
+  else if (!locked) g.print(0, SMALL_Y, "u8", "center", MUTED, "listening");
   digitalMeter(f, st);
 }
 
@@ -1058,7 +1117,7 @@ export type ScreenData = {
   lastHeard: { name: string; at: number } | null;
 };
 
-const MODE_NAMES: Record<string, string> = { T: "TETRA", D: "DMR", N: "NXDN", P: "P25", M: "M17" };
+const MODE_NAMES: Record<string, string> = { T: "TETRA", D: "DMR", N: "NXDN", P: "P25", M: "M17", S: "D-STAR", Y: "YSF" };
 
 /** _ui_drawMainTop(): the T mode's hold or filter, as the status bar's note */
 function tetraNote(d: ScreenData, f: Frame) {
@@ -1108,6 +1167,10 @@ export function drawScreen(g: Gfx, d: ScreenData) {
       break;
     case "P":
       drawP25(g, d, f);
+      break;
+    case "S":
+    case "Y":
+      drawDv(g, d, f);
       break;
     case "M":
       drawM17(g, d, f);

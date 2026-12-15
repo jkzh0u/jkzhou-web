@@ -128,7 +128,7 @@ type Player = {
 };
 const PEAKS = 480;
 
-const MODE_NAMES: Record<string, string> = { F: "FM", D: "DMR", M: "M17", T: "TETRA", N: "NXDN", P: "P25" };
+const MODE_NAMES: Record<string, string> = { F: "FM", D: "DMR", M: "M17", T: "TETRA", N: "NXDN", P: "P25", S: "D-STAR", Y: "YSF" };
 const ROAM_STATES = ["on the cell", "checking neighbours", "measuring every carrier", "trying cells", "waiting to search again"];
 const LOADS = ["unknown", "low", "medium", "high"];
 /** A call ends after this long without activity */
@@ -699,7 +699,8 @@ export default function C62Listen() {
         talker = { id: f.src };
         c.talkers.push(talker);
       }
-      if (talker && f.srcn) talker.name = f.srcn;
+      // a dmr talker alias (sent by the radio) wins over the list name
+      if (talker && (f.ta || f.srcn)) talker.name = f.ta || f.srcn;
       if (f.src) {
         c.src = f.src;
         c.srcName = talker?.name;

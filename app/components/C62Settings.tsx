@@ -16,6 +16,8 @@ type Setting =
   | { key: string; label: string; kind: "options"; options: Option[] }
   | { key: string; label: string; kind: "on" }
   | { key: string; label: string; kind: "number"; min: number; max: number; hint?: string }
+  // a frequency: typed in MHz, sent to the radio in Hz (0: empty)
+  | { key: string; label: string; kind: "mhz"; hint?: string }
   | { key: string; label: string; kind: "text"; max: number; upper?: boolean };
 
 const range = (from: number, to: number, label: (v: number) => string): Option[] =>
@@ -48,18 +50,32 @@ const GROUPS: { title: string; items: Setting[] }[] = [
   {
     title: "radio",
     items: [
+      { key: "call", label: "callsign", kind: "text", max: 9, upper: true },
       { key: "spk", label: "speaker boost", kind: "options", options: [[0, "1"], [1, "2"], [2, "3"]] },
+      { key: "p1", label: "p1 key", kind: "options", options: [[0, "torch"], [1, "tg hold (t mode)"], [2, "nothing"]] },
       { key: "tp", label: "talk permit", kind: "options", options: PERMIT.map((p, i): Option => [i, p]) },
       { key: "rog", label: "roger beep", kind: "options", options: ROGER.map((r, i): Option => [i, r]) },
       { key: "vox", label: "VOX", kind: "options", options: vox },
       { key: "voxd", label: "VOX delay", kind: "options", options: voxDelay },
       { key: "scanr", label: "scan resume", kind: "options", options: [[0, "carrier"], [1, "time"], [2, "stop"]] },
       { key: "scanall", label: "scan", kind: "options", options: [[0, "this mode"], [1, "all modes"]] },
+      { key: "scanlo", label: "scan from", kind: "mhz", hint: "MHz, empty: the band's start" },
+      { key: "scanhi", label: "scan to", kind: "mhz", hint: "MHz, empty: the band's end" },
+      {
+        key: "scanst",
+        label: "scan step",
+        kind: "options",
+        options: [[0, "VFO step"], ...["1", "5", "6.25", "10", "12.5", "15", "20", "25", "50", "100"].map((k, i): Option => [i + 1, `${k} kHz`])],
+      },
+      { key: "dw", label: "dual-watch", kind: "on" },
+      { key: "dwf", label: "watch freq", kind: "mhz", hint: "MHz, empty: not set" },
       { key: "mon", label: "M17 mode", kind: "on" },
       { key: "ton", label: "TETRA mode", kind: "on" },
       { key: "don", label: "DMR mode", kind: "on" },
       { key: "non", label: "NXDN mode", kind: "on" },
       { key: "pon", label: "P25 mode", kind: "on" },
+      { key: "son", label: "D-STAR mode", kind: "on" },
+      { key: "yon", label: "YSF mode", kind: "on" },
     ],
   },
   {
@@ -74,7 +90,6 @@ const GROUPS: { title: string; items: Setting[] }[] = [
   {
     title: "M17",
     items: [
-      { key: "call", label: "callsign", kind: "text", max: 9, upper: true },
       { key: "meta", label: "meta text", kind: "text", max: 52 },
       { key: "can", label: "CAN", kind: "number", min: 0, max: 15 },
       { key: "canrx", label: "CAN RX check", kind: "on" },
@@ -123,6 +138,8 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "pfol", label: "follow calls", kind: "on" },
       { key: "phide", label: "hide encrypted", kind: "on" },
       { key: "plist", label: "talkgroups", kind: "options", options: [[0, "all"], [1, "listed"]] },
+      { key: "ptxtg", label: "talkgroup", kind: "number", min: 0, max: 65535, hint: "0: the built-in one" },
+      { key: "ptxid", label: "radio ID", kind: "number", min: 0, max: 16777215, hint: "0: the built-in one" },
       { key: "psave", label: "save calls", kind: "on" },
     ],
   },
@@ -143,8 +160,55 @@ const INPUT =
 /** Is this draft value one the radio will take? */
 function valid(s: Setting, v: string) {
   if (s.kind === "number") return v !== "" && Number(v) >= s.min && Number(v) <= s.max;
+  if (s.kind === "mhz") return /^\d+$/.test(v) && Number(v) <= 999999999;
   if (s.kind === "text") return v.length <= s.max && (s.key !== "call" || v.length > 0);
   return true;
+}
+
+/** Hz as the radio has it, to MHz as typed: 0 is empty */
+function mhzText(hz: string) {
+  if (hz === "" || hz === "0") return "";
+  return (Number(hz) / 1e6).toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+/** MHz as typed, to Hz for the radio: "" if it isn't a frequency */
+function mhzToHz(text: string) {
+  const t = text.trim();
+  if (t === "") return "0";
+  if (!/^\d{1,3}(\.\d{0,6})?$/.test(t)) return "";
+  return String(Math.round(parseFloat(t) * 1e6));
+}
+
+/** A frequency box: keeps what's typed ("462.") while the radio gets Hz */
+function MhzInput({
+  hz,
+  disabled,
+  bad,
+  className,
+  onHz,
+}: {
+  hz: string;
+  disabled: boolean;
+  bad: boolean;
+  className: string;
+  onHz: (hz: string) => void;
+}) {
+  const [text, setText] = useState(() => mhzText(hz));
+  return (
+    <input
+      value={text}
+      disabled={disabled}
+      inputMode="decimal"
+      placeholder="—"
+      onChange={(e) => {
+        const t = e.target.value.replace(/[^\d.]/g, "");
+        setText(t);
+        onHz(mhzToHz(t));
+      }}
+      aria-invalid={bad || undefined}
+      className={className}
+    />
+  );
 }
 
 const ALL = GROUPS.flatMap((g) => g.items);
@@ -222,6 +286,18 @@ export default function C62Settings({
           className="cursor-pointer"
         />
       );
+    if (s.kind === "mhz")
+      return (
+        // remounted when the radio's value changes, to show it
+        <MhzInput
+          key={values[s.key]}
+          hz={value}
+          disabled={busy}
+          bad={bad}
+          onHz={(hz) => edit(s.key, hz)}
+          className={cn(INPUT, "font-mono aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20")}
+        />
+      );
     if (s.kind === "options")
       return (
         <select value={value} disabled={busy} onChange={(e) => edit(s.key, e.target.value)} className={INPUT}>
@@ -277,7 +353,7 @@ export default function C62Settings({
                 <label key={s.key} className={`flex items-center gap-4 px-5 py-3 ${s.key in changes ? "bg-sky-500/5" : ""}`}>
                   <span className="min-w-0 flex-1">
                     <span className={s.key in changes ? "text-sky-200" : "text-foreground"}>{s.label}</span>
-                    {s.kind === "number" && s.hint && <span className="ml-2 text-xs text-muted-foreground/60">{s.hint}</span>}
+                    {(s.kind === "number" || s.kind === "mhz") && s.hint && <span className="ml-2 text-xs text-muted-foreground/60">{s.hint}</span>}
                     {s.key in changes && <span className="ml-2 text-xs text-sky-400">changed</span>}
                     {s.key in pending && <span className="ml-2 text-xs text-amber-300">saving</span>}
                   </span>
