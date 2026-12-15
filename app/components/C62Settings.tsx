@@ -28,6 +28,11 @@ const timers: Option[] = TIMERS.map((t, i) => [i, t]);
 const ROGER = ["off", "classic", "single", "double", "chirp", "bloop", "Morse K", "sweep", "Moto MDC"];
 const PERMIT = ["off", "beep", "double", "Motorola", "triple", "melody", "chime"];
 const VOX_DELAYS = ["0.5 s", "1 s", "1.5 s", "2 s", "3 s"];
+/** The programmable keys' actions (enum p2Key in settings.h) */
+const keyActions: Option[] = [
+  "replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing", "torch", "tg hold (t mode)",
+].map((n, i): Option => [i, n]);
+
 const vox = range(0, 10, (v) => (v === 0 ? "off" : String(v)));
 const voxDelay: Option[] = VOX_DELAYS.map((d, i) => [i, d]);
 
@@ -80,15 +85,10 @@ const GROUPS: { title: string; items: Setting[] }[] = [
   {
     title: "custom keys",
     items: [
-      { key: "p1", label: "p1 key", kind: "options", options: [[0, "torch"], [1, "tg hold (t mode)"], [2, "nothing"]] },
-      {
-        key: "p2",
-        label: "p2 key",
-        kind: "options",
-        options: ["replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing"].map(
-          (n, i): Option => [i, n],
-        ),
-      },
+      { key: "p1s", label: "p1 short", kind: "options", options: keyActions },
+      { key: "p1l", label: "p1 long", kind: "options", options: keyActions },
+      { key: "p2", label: "p2 short", kind: "options", options: keyActions },
+      { key: "p2l", label: "p2 long", kind: "options", options: keyActions },
       { key: "alock", label: "auto lock", kind: "number", min: 0, max: 255, hint: "seconds, 0: off" },
     ],
   },

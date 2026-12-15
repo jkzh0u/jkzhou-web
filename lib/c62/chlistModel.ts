@@ -44,6 +44,10 @@ export type Channel = {
   /** P25 with transmit: the channel's own talkgroup and radio ID, 0 for Settings > P25's */
   p25Tg?: number;
   p25Id?: number;
+  /** P25: the channel's own NAC (0x000 to 0xFFE), undefined for none */
+  p25Nac?: number;
+  /** P25 with transmit: a repeater's input, 0 for the receive frequency */
+  p25TxHz?: number;
 };
 
 export type Flags = {
@@ -217,15 +221,34 @@ export function readList(text: string): ChannelList {
         trunk: word === "CC" || word === "TRUNK" ? word : "",
       });
     } else if (name === "P25_CHANNEL") {
-      const tx = (args[2] ?? "").trim() === "TX";
+      // NAC(0x293) and TX(hz) may come anywhere after the frequency
+      let nac: number | undefined;
+      let txHz = 0;
+      const rest: string[] = [];
+      for (const a of args.slice(2)) {
+        const w = a.trim();
+        let m = /^NAC\((.+)\)$/.exec(w);
+        if (m) {
+          nac = n(m[1], line);
+          continue;
+        }
+        m = /^TX\((.+)\)$/.exec(w);
+        if (m) {
+          txHz = n(m[1], line);
+          rest.push("TX");
+        } else rest.push(w);
+      }
+      const tx = rest[0] === "TX";
       list.channels.push({
         ...newChannel("P25"),
         name: s(0),
         rx: n(args[1], line),
         width: 12500,
         dmrTx: tx,
-        p25Tg: tx && args.length >= 5 ? n(args[3], line) : 0,
-        p25Id: tx && args.length >= 5 ? n(args[4], line) : 0,
+        p25Tg: tx && rest.length >= 3 ? n(rest[1], line) : 0,
+        p25Id: tx && rest.length >= 3 ? n(rest[2], line) : 0,
+        p25Nac: nac,
+        p25TxHz: tx ? txHz : 0,
       });
     } else if (name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") {
       const mode = name === "DSTAR_CHANNEL" ? "DSTAR" : "YSF";
@@ -296,9 +319,11 @@ function writeChannel(c: Channel): string {
     return `NXDN_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : c.trunk ? `, ${c.trunk}` : ""})`;
   }
   if (c.mode === "P25" && !c.cps) {
-    if (!c.dmrTx) return `P25_CHANNEL(${name}, ${c.rx})`;
+    const nac = c.p25Nac === undefined ? "" : `, NAC(0x${c.p25Nac.toString(16).toUpperCase().padStart(3, "0")})`;
+    if (!c.dmrTx) return `P25_CHANNEL(${name}, ${c.rx}${nac})`;
     const own = c.p25Tg && c.p25Id ? `, ${c.p25Tg}, ${c.p25Id}` : "";
-    return `P25_CHANNEL(${name}, ${c.rx}, TX${own})`;
+    const tx = c.p25TxHz && c.p25TxHz !== c.rx ? `TX(${c.p25TxHz})` : "TX";
+    return `P25_CHANNEL(${name}, ${c.rx}, ${tx}${nac}${own})`;
   }
   if ((c.mode === "DSTAR" || c.mode === "YSF") && !c.cps) return `${c.mode}_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : ""})`;
   return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
@@ -453,7 +478,7 @@ export function readImage(data: Uint8Array): ChannelList {
       c.rxTone = toneOf(u8(at + 15), !!(tf & RX_DCS), !!(tf & RX_DCS_INV));
       c.txTone = toneOf(u8(at + 16), !!(tf & TX_DCS), !!(tf & TX_DCS_INV));
     } else if (mode === "DMR" || mode === "NXDN" || mode === "P25" || mode === "DSTAR" || mode === "YSF") {
-      if (bw === BW_25) c.cps = true;
+      if ((mode === "P25" ? bw & 1 : bw) === BW_25) c.cps = true;
       else {
         c.width = mode === "DMR" ? 25000 : 12500;
         if (mode === "NXDN") c.trunk = flags & CONTROL ? "CC" : flags & TRAFFIC ? "TRUNK" : "";
@@ -462,6 +487,12 @@ export function readImage(data: Uint8Array): ChannelList {
           // Its own talkgroup (tone bytes) and radio ID (tone flags, spare bytes)
           c.p25Tg = u8(at + 15) | (u8(at + 16) << 8);
           c.p25Id = tf | (u16(at + 18) << 8);
+          if (tx !== rx) c.p25TxHz = tx;
+        }
+        if (mode === "P25") {
+          // NAC + 1 in the bandwidth byte's bits 1-7 and the flags' bits 3-7
+          const v = (bw >> 1) | ((flags >> 3) << 7);
+          if (v) c.p25Nac = v - 1;
         }
       }
     } else c.cps = true;

@@ -516,63 +516,68 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
         {!fwPage && (
         <Card>
           <div className="-mx-5 -mt-1 mb-4 space-y-3 border-b px-5 pb-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h2 className="text-lg font-medium text-foreground">channel list</h2>
-              <p className="text-xs text-muted-foreground">
-                pull, edit, write back. save a .h to keep a copy.
-              </p>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <div>
+                <h2 className="text-lg font-medium text-foreground">channel list</h2>
+                <p className="text-xs text-muted-foreground">pull, edit, write back. save a .h to keep a copy.</p>
+              </div>
+              <Segmented
+                label="list view"
+                value={view}
+                options={[
+                  ["table", "table"],
+                  ["text", "text (.h)"],
+                ]}
+                onChange={(v) => (v === "table" ? showTable() : setView("text"))}
+              />
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button className={cn(BTN_PRIMARY, "gap-2")} disabled={busy} onClick={pull}>
-                <Radio className="size-4" />
-                {busy && job === "pull" ? "reading the radio..." : "pull from the radio"}
-              </Button>
-              <Button className={cn(BTN_PRIMARY, "gap-2")} disabled={!canWrite} onClick={write}>
-                <Zap className="size-4" />
-                {writeLabel}
-              </Button>
-              <label className={BTN}>
-                <FolderOpen className="size-3.5" />
-                open a file
-                <input type="file" accept=".h,.txt,.bin" className="sr-only" onChange={(e) => pickList(e.target.files?.[0])} />
-              </label>
-              <button type="button" onClick={() => loadExample("example.h")} className={BTN}>
-                <FilePlus2 className="size-3.5" />
-                example list
-              </button>
-              <button type="button" onClick={() => loadExample("ttc_tetra.h")} className={BTN}>
-                <FilePlus2 className="size-3.5" />
-                Toronto TTC list
-              </button>
-              {(text || ready || error) && (
-                <button type="button" onClick={clearList} className={BTN}>
-                  start over
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <div className="flex flex-wrap gap-2">
+                <Button className={cn(BTN_PRIMARY, "gap-2")} disabled={busy} onClick={pull}>
+                  <Radio className="size-4" />
+                  {busy && job === "pull" ? "reading..." : "pull from radio"}
+                </Button>
+                <Button className={cn(BTN_PRIMARY, "gap-2")} disabled={!canWrite} onClick={write}>
+                  <Zap className="size-4" />
+                  {busy && job === "write" ? "writing..." : "write to radio"}
+                </Button>
+              </div>
+              <span className="hidden h-6 w-px bg-border sm:block" />
+              <div className="flex flex-wrap gap-2">
+                <label className={cn(BTN, "h-9")}>
+                  <FolderOpen className="size-3.5" />
+                  open
+                  <input type="file" accept=".h,.txt,.bin" className="sr-only" onChange={(e) => pickList(e.target.files?.[0])} />
+                </label>
+                <button type="button" onClick={() => loadExample("example.h")} className={cn(BTN, "h-9")}>
+                  <FilePlus2 className="size-3.5" />
+                  example
                 </button>
-              )}
-              <span className="flex flex-wrap items-center gap-2 xl:ml-auto">
-                <button type="button" disabled={!text} onClick={() => download(text, `${listName}.h`)} className={BTN}>
+                <button type="button" onClick={() => loadExample("ttc_tetra.h")} className={cn(BTN, "h-9")}>
+                  <FilePlus2 className="size-3.5" />
+                  TTC
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 lg:ml-auto">
+                <button type="button" disabled={!text} onClick={() => download(text, `${listName}.h`)} className={cn(BTN, "h-9")}>
                   <Download className="size-3.5" />
-                  save .h
+                  .h
                 </button>
                 <button
                   type="button"
                   disabled={!ready}
                   onClick={() => ready && download(ready.image as BlobPart, `${listName}.bin`)}
-                  className={BTN}
+                  className={cn(BTN, "h-9")}
                 >
                   <Download className="size-3.5" />
-                  save .bin
+                  .bin
                 </button>
-                <Segmented
-                  label="list view"
-                  value={view}
-                  options={[
-                    ["table", "table"],
-                    ["text", "text (.h)"],
-                  ]}
-                  onChange={(v) => (v === "table" ? showTable() : setView("text"))}
-                />
-              </span>
+                {(text || ready || error) && (
+                  <button type="button" onClick={clearList} className={cn(BTN, "h-9 text-muted-foreground")}>
+                    start over
+                  </button>
+                )}
+              </div>
             </div>
             {stats.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">

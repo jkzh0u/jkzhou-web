@@ -3,21 +3,14 @@
 import { Fragment, createContext, useContext, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { BTN } from "./C62Ui";
+import C62Channels from "./C62Channels";
 import {
-  MODES,
   PRIORITIES,
   TONE_NAMES,
   filterId,
-  formatMhz,
-  newChannel,
   noFlags,
-  parseMhz,
-  parseTone,
-  toneName,
-  type Channel,
   type ChannelList,
   type Flags,
-  type Mode,
   type PrivacyKey,
 } from "@/lib/c62/chlistModel";
 
@@ -60,28 +53,6 @@ function ParsedInput({
         if (v !== null) onChange(v);
       }}
       className={`${INPUT} font-mono ${bad ? "border-destructive" : ""} ${className}`}
-    />
-  );
-}
-
-/** A tone: typed, or picked from the suggestions */
-function ToneInput({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const bad = draft !== null && parseTone(draft) === null;
-  return (
-    <input
-      list="c62-tones"
-      value={draft ?? toneName(value)}
-      placeholder={`${label}: none`}
-      title={`${label} tone: CTCSS in Hz (103.5) or DCS (D023N, D023I)`}
-      onFocus={() => setDraft(toneName(value))}
-      onBlur={() => setDraft(null)}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        const v = parseTone(e.target.value);
-        if (v !== null) onChange(v);
-      }}
-      className={`${INPUT} font-mono ${bad ? "border-destructive" : ""}`}
     />
   );
 }
@@ -361,8 +332,6 @@ export function listProblems(list: ChannelList): string[] {
 
 export default function C62ListEditor({ list, onChange }: { list: ChannelList; onChange: (l: ChannelList) => void }) {
   const set = <K extends keyof ChannelList>(key: K, value: ChannelList[K]) => onChange({ ...list, [key]: value });
-  const setChannel = (i: number, c: Partial<Channel>) =>
-    set("channels", list.channels.map((x, j) => (j === i ? { ...x, ...c } : x)));
   const tetra = list.channels.some((c) => c.mode === "TETRA") || list.talkgroups.length > 0;
   const [tab, setTab] = useState("channels");
 
@@ -387,8 +356,6 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
     });
   };
 
-  const modeCounts: Record<string, number> = {};
-  const numberInMode = list.channels.map((c) => (modeCounts[c.mode] = (modeCounts[c.mode] ?? 0) + 1));
 
   const problems = listProblems(list);
   const tabs = [
@@ -402,7 +369,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
     { id: "TETRA ranges", count: list.ranges.length, dim: !tetra },
     { id: "TETRA location areas", count: list.areas.length, dim: !tetra },
     { id: "problems", count: problems.length, problem: true },
-  ];
+  ].filter((t) => !t.dim || t.count > 0 || t.id === tab);
 
   return (
     <TabContext.Provider value={tab}>
@@ -426,130 +393,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
         ))}
       </datalist>
       <Section title="channels" count={list.channels.length} open>
-        <table className="w-full min-w-[30rem] border-collapse">
-          <thead>
-            <tr>
-              <th className={`${TH} w-12`} title="its number in its mode, as the radio shows it">
-                #
-              </th>
-              <th className={TH}>name</th>
-              <th className={`${TH} w-24`}>mode</th>
-              <th className={`${TH} w-32`}>receive MHz</th>
-              <th className={`${TH} w-20`} />
-            </tr>
-          </thead>
-          <tbody>
-            {list.channels.map((c, i) => (
-              <Fragment key={i}>
-              <tr className="border-t border-border">
-                <td className={`${TD} pt-2 font-mono text-xs text-muted-foreground`}>
-                  {c.mode[0]}
-                  {numberInMode[i]}
-                </td>
-                <td className={TD}>
-                  <NameInput value={c.name} shows={12} onChange={(name) => setChannel(i, { name })} placeholder="name" />
-                </td>
-                <td className={TD}>
-                  <select
-                    value={c.mode}
-                    onChange={(e) => {
-                      const mode = e.target.value as Mode;
-                      setChannel(i, { ...newChannel(mode), name: c.name, rx: c.rx, width: mode === "NXDN" || mode === "P25" || mode === "DSTAR" || mode === "YSF" ? 12500 : 25000 });
-                    }}
-                    className={SELECT}
-                  >
-                    {MODES.map((m) => (
-                      <option key={m} value={m}>
-                        {m === "DSTAR" ? "D-STAR" : m}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className={TD}>
-                  <ParsedInput value={c.rx} format={formatMhz} parse={parseMhz} onChange={(rx) => setChannel(i, { rx })} placeholder="146.5200" />
-                </td>
-                <td className={TD}>
-                  <RowButtons
-                    index={i}
-                    count={list.channels.length}
-                    move={(a, b) => set("channels", move(list.channels, a, b))}
-                    remove={(j) => set("channels", list.channels.filter((_, k) => k !== j))}
-                  />
-                </td>
-              </tr>
-              {(c.mode === "FM" || c.mode === "DMR" || c.mode === "NXDN" || c.mode === "P25" || c.mode === "DSTAR" || c.mode === "YSF") && (
-                <tr>
-                  <td />
-                  <td colSpan={4} className="px-1 pb-2">
-                    {c.mode === "FM" && (
-                      <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                        <ParsedInput
-                          value={c.tx}
-                          format={formatMhz}
-                          parse={parseMhz}
-                          onChange={(tx) => setChannel(i, { tx })}
-                          placeholder="tx: rx only"
-                        />
-                        <select
-                          value={c.width}
-                          onChange={(e) => setChannel(i, { width: Number(e.target.value) as 12500 | 25000 })}
-                          className={SELECT}
-                        >
-                          <option value={25000}>25 kHz</option>
-                          <option value={12500}>12.5 kHz</option>
-                        </select>
-                        <ToneInput label="rx" value={c.rxTone} onChange={(rxTone) => setChannel(i, { rxTone })} />
-                        <ToneInput label="tx" value={c.txTone} onChange={(txTone) => setChannel(i, { txTone })} />
-                      </div>
-                    )}
-                    {(c.mode === "DMR" || c.mode === "NXDN" || c.mode === "P25" || c.mode === "DSTAR" || c.mode === "YSF") && (
-                      <div className="flex items-center gap-3">
-                        <label className="inline-flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground" title={`builds with ${c.mode === "DSTAR" ? "D-STAR" : c.mode} transmit only`}>
-                          <input type="checkbox" className="cursor-pointer accent-foreground" checked={c.dmrTx} onChange={(e) => setChannel(i, { dmrTx: e.target.checked, cps: false })} />
-                          transmit (simplex)
-                        </label>
-                        {c.mode === "P25" && c.dmrTx && (
-                          <>
-                            <input
-                              value={c.p25Tg || ""}
-                              onChange={(e) => setChannel(i, { p25Tg: Math.min(65535, Number(e.target.value.replace(/\D/g, "")) || 0) })}
-                              placeholder="talkgroup"
-                              title="this channel's talkgroup; empty: Settings › P25"
-                              className={`${INPUT} max-w-28 font-mono`}
-                            />
-                            <input
-                              value={c.p25Id || ""}
-                              onChange={(e) => setChannel(i, { p25Id: Math.min(16777215, Number(e.target.value.replace(/\D/g, "")) || 0) })}
-                              placeholder="radio ID"
-                              title="this channel's radio ID; empty: Settings › P25"
-                              className={`${INPUT} max-w-28 font-mono`}
-                            />
-                          </>
-                        )}
-                        {c.mode === "DMR" && (
-                          <input
-                            value={c.key}
-                            onChange={(e) => setChannel(i, { key: e.target.value.replace(/[^0-9a-fA-F]/g, "").slice(0, 10) })}
-                            placeholder="privacy key (hex), or none"
-                            className={`${INPUT} max-w-56 font-mono`}
-                          />
-                        )}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              )}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
-        <button
-          type="button"
-          className={ADD_BUTTON}
-          onClick={() => set("channels", [...list.channels, newChannel(list.channels.at(-1)?.mode ?? "FM")])}
-        >
-          add a channel
-        </button>
+        <C62Channels list={list} onChange={onChange} />
       </Section>
 
       <Section title="DMR names" count={list.dmrNames.length} open={list.dmrNames.length > 0}>

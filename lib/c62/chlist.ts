@@ -448,21 +448,43 @@ function parse(text: string, nxdn: boolean): Parsed {
       tgMask = Number(m);
       args = all.slice(0, -1);
     }
-    // P25 channels: TX may follow, then the talkgroup and radio ID
+    // P25 channels: NAC(0x293) and TX(hz) anywhere after the frequency, as
+    // chlist.py; then TX, the talkgroup and radio ID
+    let p25Nac: number | null = null;
+    let p25TxHz = 0;
+    if (name === "P25_CHANNEL") {
+      const rest: string[] = [];
+      for (const a of all.slice(WANT[name])) {
+        let w = a.trim();
+        let m = /^NAC\((.+)\)$/.exec(w);
+        if (m) {
+          p25Nac = Number(num(m[1], line));
+          if (!(p25Nac >= 0 && p25Nac <= 0xffe)) throw new ListError(`line ${line}: NAC ${w}: 0x000 to 0xFFE`);
+          continue;
+        }
+        m = /^TX\((.+)\)$/.exec(w);
+        if (m) {
+          p25TxHz = freqOf(m[1], line);
+          w = "TX";
+        }
+        rest.push(w);
+      }
+      args = [...all.slice(0, WANT[name]), ...rest];
+    }
     let p25Tx: [number, number] | null = null;
-    if (name === "P25_CHANNEL" && (all.length === WANT[name] + 1 || all.length === WANT[name] + 3)) {
-      const w = all[WANT[name]].trim();
-      if (w !== "TX") throw new ListError(`line ${line}: '${w}': TX`);
+    if (name === "P25_CHANNEL" && (args.length === WANT[name] + 1 || args.length === WANT[name] + 3)) {
+      const w = args[WANT[name]].trim();
+      if (w !== "TX") throw new ListError(`line ${line}: '${w}': TX or TX(hz)`);
       let tg = 0;
       let id = 0;
-      if (all.length === WANT[name] + 3) {
-        tg = Number(num(all[WANT[name] + 1], line));
-        id = Number(num(all[WANT[name] + 2], line));
+      if (args.length === WANT[name] + 3) {
+        tg = Number(num(args[WANT[name] + 1], line));
+        id = Number(num(args[WANT[name] + 2], line));
         if (!(tg >= 1 && tg <= 65535)) throw new ListError(`line ${line}: talkgroup ${tg}: 1 to 65535`);
         if (!(id >= 1 && id < 1 << 24)) throw new ListError(`line ${line}: radio ID ${id}: 1 to 16777215`);
       }
       p25Tx = [tg, id];
-      args = all.slice(0, WANT[name]);
+      args = args.slice(0, WANT[name]);
     }
     if ((name === "DMR_CHANNEL" || name === "NXDN_CHANNEL" || name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") && all.length === WANT[name] + 1) {
       txWord = all[all.length - 1].trim();
@@ -562,13 +584,16 @@ function parse(text: string, nxdn: boolean): Parsed {
       // Transmits: its talkgroup in the tone bytes, its radio ID in the tone
       // flags and the 2 spare bytes (0: Settings > P25), as chlist.py
       const [tg, id] = p25Tx ?? [0, 0];
+      // NAC + 1 (0: none) in the bandwidth byte's bits 1-7 and the flags'
+      // bits 3-7
+      const v = p25Nac === null ? 0 : p25Nac + 1;
       out.channels.push({
         rx: freq,
-        tx: freq,
+        tx: p25TxHz || freq,
         name: str(args[0], line),
         mode: OPMODES.OPMODE_P25,
-        bw: BW_12_5,
-        flags: p25Tx ? 0 : RX_ONLY,
+        bw: BW_12_5 | ((v & 0x7f) << 1),
+        flags: (p25Tx ? 0 : RX_ONLY) | ((v >> 7) << 3),
         rxt: tg & 0xff,
         txt: tg >> 8,
         tflags: id & 0xff,
