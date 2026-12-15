@@ -38,8 +38,8 @@ export const manual: ManualSection[] = [
             ["{green} top left", "open the menu. confirm."],
             ["{red} top right", "back or cancel. on the main screen, it does something different in each mode (see below)."],
             ["{up} {down} round key", "up and down: step the frequency, change channel or scroll."],
-            ["P1", "torch on or off. works even with the screen asleep."],
-            ["P2", "replay the last transmission. press again for the one before. hold to stop."],
+            ["P1", "torch on or off, even with the screen asleep. Menu › Settings › Custom Keys › P1 key can make it the TETRA talkgroup hold, or nothing."],
+            ["P2", "replay the last transmission. press again for the one before. hold to stop. Menu › Settings › Custom Keys › P2 key can give it another job."],
             ["{side} below the PTT", "hold it and press a number for a shortcut."],
           ],
         },
@@ -59,6 +59,29 @@ export const manual: ManualSection[] = [
             ["{4}", "FM: 12.5 or 25 kHz bandwidth"],
           ],
         },
+      },
+      {
+        id: "settings",
+        title: "settings",
+        paragraphs: [
+          "Menu › Settings is grouped by what you're changing. each page opens on the row you left it on.",
+          "a setting with more than three choices opens a list: {up} / {down} to move, {green} to pick, {red} to leave it as it was. talk permit, roger beep and boot sound play the choice under the cursor, quietly.",
+          "Custom Keys starts with a key map: what every key does on the main screen, for the mode you're in.",
+        ],
+        table: {
+          columns: ["page", "what's on it"],
+          rows: [
+            ["General", "callsign, boot message (a line of your own under the splash), step (1 to 100 kHz, 7.5 kHz included), low battery warning (a percentage, 0 off), the modes on or off"],
+            ["Display", "brightness, contrast, timers"],
+            ["Sound", "speaker boost, boot sound (Motorola, Arpeggio, Data burst, Three beeps, Beep, Off), key beep, talk permit, roger beep, voice, phonetic"],
+            ["Custom Keys", "key map, P1 key, P2 key (replay, monitor, reverse, scan, dual-watch, power, key lock, spectrum, nothing), macro latch, auto lock (seconds without a key, 0 off)"],
+            ["Transmit", "offset, direction, talk permit, roger beep, VOX, VOX delay, TX timeout (30 s to 5 min: transmit stops with a beep, let go of PTT to key up again)"],
+            ["Scan", "resume, modes, scan from / to / step, dual-watch, watch freq"],
+            ["the modes", "TETRA, M17, FM, DMR, NXDN, P25"],
+            ["System", "time and date, GPS, default settings"],
+          ],
+        },
+        note: "monitor opens the squelch while P2 is held. reverse listens on the transmit frequency while held.",
       },
       {
         id: "frequency",
@@ -98,7 +121,7 @@ export const manual: ManualSection[] = [
           "range scan limits the VFO scan (long {0} in VFO mode) to the frequencies you set, in the step you choose.",
         ],
         table: {
-          columns: ["setting", "Menu › Settings › Radio"],
+          columns: ["setting", "Menu › Settings › Scan"],
           rows: [
             ["Dual-Watch", "on or off"],
             ["Watch freq", "the second frequency. {green}, then type it without the point (4625625 is 462.5625 MHz), or {up} / {down} from the one you're on. {0} clears it"],
@@ -142,7 +165,7 @@ export const manual: ManualSection[] = [
         id: "m17-screen",
         title: "M17",
         paragraphs: [
-          "the open digital ham mode, built in from OpenRTX. calls show the caller's callsign. set your callsign in Menu › Settings › Radio (D-STAR and YSF send it too) and the destination in Menu › Settings › M17.",
+          "the open digital ham mode, built in from OpenRTX. calls show the caller's callsign. set your callsign in Menu › Settings › General (D-STAR and YSF send it too) and the destination in Menu › Settings › M17.",
         ],
       },
     ],
@@ -221,7 +244,7 @@ export const manual: ManualSection[] = [
             ["Power", "1, 2.5 or 5 W."],
           ],
         },
-        note: "talk permit, roger beep and VOX are in Menu › Settings › Radio, for every mode. the radio transmits on any frequency you tune. transmit only where your licence allows.",
+        note: "talk permit, roger beep, VOX and TX timeout are in Menu › Settings › Transmit, for every mode. the radio transmits on any frequency you tune. transmit only where your licence allows.",
       },
       {
         id: "dmr-notes",
@@ -410,8 +433,8 @@ export const manual: ManualSection[] = [
         paragraphs: [
           "the radio remembers your frequency, mode and settings about 5 seconds after you change them, or 1 second after you leave the settings menu. if you switch off sooner, the change is lost.",
           "it always starts in VFO mode, on the frequency you were last on.",
-          "modes you don't use can be turned off in Menu › Settings › Radio. side key + {5}, scan and the saved calls skip them. FM is always on.",
-          "the volume knob sets volume in hardware, so there's no on-screen volume bar. if it's too quiet at full volume, Menu › Settings › Radio › Speaker boost goes up to 3. broadcast FM can't be boosted.",
+          "modes you don't use can be turned off in Menu › Settings › General. side key + {5}, scan and the saved calls skip them. FM is always on.",
+          "the volume knob sets volume in hardware, so there's no on-screen volume bar. if it's too quiet at full volume, Menu › Settings › Sound › Speaker boost goes up to 3. broadcast FM can't be boosted.",
         ],
       },
     ],
