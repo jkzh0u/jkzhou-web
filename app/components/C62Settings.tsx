@@ -48,15 +48,66 @@ const GROUPS: { title: string; items: Setting[] }[] = [
     ],
   },
   {
-    title: "radio",
+    title: "general",
     items: [
       { key: "call", label: "callsign", kind: "text", max: 9, upper: true },
+      { key: "bmsg", label: "boot message", kind: "text", max: 16 },
+      { key: "lowbat", label: "low battery warning", kind: "number", min: 0, max: 50, hint: "%, 0: off" },
+      { key: "mon", label: "M17 mode", kind: "on" },
+      { key: "ton", label: "TETRA mode", kind: "on" },
+      { key: "don", label: "DMR mode", kind: "on" },
+      { key: "non", label: "NXDN mode", kind: "on" },
+      { key: "pon", label: "P25 mode", kind: "on" },
+      { key: "son", label: "D-STAR mode", kind: "on" },
+      { key: "yon", label: "YSF mode", kind: "on" },
+    ],
+  },
+  {
+    title: "sound",
+    items: [
       { key: "spk", label: "speaker boost", kind: "options", options: [[0, "1"], [1, "2"], [2, "3"]] },
-      { key: "p1", label: "p1 key", kind: "options", options: [[0, "torch"], [1, "tg hold (t mode)"], [2, "nothing"]] },
+      {
+        key: "bsnd",
+        label: "boot sound",
+        kind: "options",
+        options: ["motorola", "arpeggio", "data burst", "three beeps", "beep", "off"].map((n, i): Option => [i, n]),
+      },
+      { key: "kbeep", label: "key beep", kind: "on" },
       { key: "tp", label: "talk permit", kind: "options", options: PERMIT.map((p, i): Option => [i, p]) },
       { key: "rog", label: "roger beep", kind: "options", options: ROGER.map((r, i): Option => [i, r]) },
+    ],
+  },
+  {
+    title: "custom keys",
+    items: [
+      { key: "p1", label: "p1 key", kind: "options", options: [[0, "torch"], [1, "tg hold (t mode)"], [2, "nothing"]] },
+      {
+        key: "p2",
+        label: "p2 key",
+        kind: "options",
+        options: ["replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing"].map(
+          (n, i): Option => [i, n],
+        ),
+      },
+      { key: "alock", label: "auto lock", kind: "number", min: 0, max: 255, hint: "seconds, 0: off" },
+    ],
+  },
+  {
+    title: "transmit",
+    items: [
       { key: "vox", label: "VOX", kind: "options", options: vox },
       { key: "voxd", label: "VOX delay", kind: "options", options: voxDelay },
+      {
+        key: "txto",
+        label: "TX timeout",
+        kind: "options",
+        options: ["off", "30 s", "1 min", "2 min", "3 min", "5 min"].map((n, i): Option => [i, n]),
+      },
+    ],
+  },
+  {
+    title: "scan",
+    items: [
       { key: "scanr", label: "scan resume", kind: "options", options: [[0, "carrier"], [1, "time"], [2, "stop"]] },
       { key: "scanall", label: "scan", kind: "options", options: [[0, "this mode"], [1, "all modes"]] },
       { key: "scanlo", label: "scan from", kind: "mhz", hint: "MHz, empty: the band's start" },
@@ -65,17 +116,10 @@ const GROUPS: { title: string; items: Setting[] }[] = [
         key: "scanst",
         label: "scan step",
         kind: "options",
-        options: [[0, "VFO step"], ...["1", "5", "6.25", "10", "12.5", "15", "20", "25", "50", "100"].map((k, i): Option => [i + 1, `${k} kHz`])],
+        options: [[0, "VFO step"], ...["1", "5", "6.25", "7.5", "10", "12.5", "15", "20", "25", "50", "100"].map((k, i): Option => [i + 1, `${k} kHz`])],
       },
       { key: "dw", label: "dual-watch", kind: "on" },
       { key: "dwf", label: "watch freq", kind: "mhz", hint: "MHz, empty: not set" },
-      { key: "mon", label: "M17 mode", kind: "on" },
-      { key: "ton", label: "TETRA mode", kind: "on" },
-      { key: "don", label: "DMR mode", kind: "on" },
-      { key: "non", label: "NXDN mode", kind: "on" },
-      { key: "pon", label: "P25 mode", kind: "on" },
-      { key: "son", label: "D-STAR mode", kind: "on" },
-      { key: "yon", label: "YSF mode", kind: "on" },
     ],
   },
   {
