@@ -219,6 +219,17 @@ function cut(g: Gfx, f: FontKey, text: string, width: number) {
   return t;
 }
 
+/** _ui_scrollFit(): still at the start, a letter every 300 ms, still at the end, again */
+function scrollFit(g: Gfx, f: FontKey, text: string, width: number, now: number) {
+  const fitted = cut(g, f, text, width);
+  const hidden = text.length - fitted.length;
+  if (hidden <= 0 || fitted.length === 0) return fitted;
+  const period = 2 * 1500 + hidden * 300;
+  const t = (now % period) - 1500;
+  const start = t <= 0 ? 0 : Math.min(hidden, Math.floor(t / 300));
+  return cut(g, f, text.slice(start), width);
+}
+
 /** scrollTextPeek() at a position that moves every tickMs */
 function scroll(text: string, window: number, now: number, tickMs: number) {
   if (text.length <= window) return text;
@@ -362,7 +373,7 @@ function statusBar(g: Gfx, f: Frame, mode: string, charge: number, now: number, 
     let note = f.note;
     const space = note.indexOf(" ");
     if (g.width("u6", note) > room && space >= 0) note = note.slice(space + 1);
-    note = cut(g, "u6", note, room);
+    note = scrollFit(g, "u6", note, room, now);
     if (note) g.print(x, BAR_TEXT_Y, "u6", "left", f.noteActive ? [245, 181, 36] : [160, 160, 168], note);
   }
 }

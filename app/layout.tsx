@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Navbar } from "./components/Navbar";
 import Footer from "./components/Footer";
+import HideOnPaths from "./components/HideOnPaths";
 import { Geist, Geist_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
@@ -57,7 +58,9 @@ export default function RootLayout({
 
     {children}
 
-    <Footer />
+    <HideOnPaths paths={["/fragrances"]}>
+      <Footer />
+    </HideOnPaths>
   </ThemeChecker>
 </body>
     </html>
