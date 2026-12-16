@@ -144,9 +144,14 @@ DMR_ID(3021234, "Bob")`,
           { type: "code", code: `DMR_CHANNEL("DMR Simplex", 441000000, "")` },
           {
             type: "p",
-            text: "the third field can instead hold a key, 1 to 10 hex digits: calls on that channel are then encrypted and decrypted with Enhanced Privacy. add `RX_ONLY` at the end to never transmit on it.",
+            text: "the third field can instead hold a key, 1 to 10 hex digits: calls on that channel are then encrypted and decrypted with Enhanced Privacy. add `RX_ONLY` at the end to never transmit on it. `CC(n)` (0 to 15) after the key sets the channel's colour code, received and sent; without it, settings › DMR's is used. needs firmware newer than 0.5.1.",
           },
-          { type: "code", code: `DMR_CHANNEL("Mall security", 461287500, "", RX_ONLY)` },
+          { type: "code", code: `DMR_CHANNEL("Mall security", 461287500, "", CC(1), RX_ONLY)` },
+          {
+            type: "p",
+            text: "`ZONE(\"Name\")` puts the channels after it in a zone, up to the next `ZONE`; `ZONE()` ends one. on the radio, in memory mode, a long press of up or down goes from zone to zone, and short presses stay inside it. the editor has a zone field on each channel. needs firmware newer than 0.5.1.",
+          },
+          { type: "code", code: `ZONE("GO")\nNXDN_CHANNEL("GO CN Tower", 160560000, CC)\nZONE()` },
           {
             type: "p",
             text: "NXDN works the same way: `NXDN_CHANNEL` for N mode (receive only, or `TX` at the end in your own build), `NXDN_ID` for names.",

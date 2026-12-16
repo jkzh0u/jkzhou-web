@@ -135,6 +135,11 @@ export function channelErrors(c: Channel): Partial<Record<"rx" | "key" | "tx", s
 }
 
 /** What a channel does, in a few words, for its line in the list */
+/** A zone name as the list takes it: printable ASCII, 15 characters */
+function zoneName(text: string): string {
+  return text.replace(/[^\x20-\x7e]/g, "").replace(/"/g, "").slice(0, 15);
+}
+
 function summary(c: Channel, keyed: boolean): string {
   const bits: string[] = [];
   if (c.mode === "FM") {
@@ -153,9 +158,11 @@ function summary(c: Channel, keyed: boolean): string {
       if (c.dmrTx && c.p25TxHz) bits.push(`tx ${formatMhz(c.p25TxHz)}`);
       if (c.dmrTx && c.p25Tg) bits.push(`TG ${c.p25Tg}`);
     }
+    if (c.mode === "DMR" && c.dmrCc !== undefined) bits.push(`CC${c.dmrCc}`);
     if (c.mode === "DMR" && c.key) bits.push("EP");
   }
   if (keyed) bits.push("key");
+  if (c.zone) bits.push(`zone ${c.zone}`);
   return bits.join(" · ");
 }
 
@@ -163,6 +170,7 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
   const [picked, setPicked] = useState<number | null>(list.channels.length ? 0 : null);
   const [query, setQuery] = useState("");
   const [only, setOnly] = useState<Mode | null>(null);
+  const [inZone, setInZone] = useState<string | null>(null);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
   const [addMode, setAddMode] = useState<Mode>(list.channels.at(-1)?.mode ?? "FM");
@@ -177,11 +185,12 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
     return channels.map((c) => (n[c.mode] = (n[c.mode] ?? 0) + 1));
   }, [channels]);
   const used = MODES.filter((m) => channels.some((c) => c.mode === m));
+  const zones = [...new Set(channels.map((c) => c.zone ?? "").filter(Boolean))];
 
   const q = query.trim().toLowerCase();
   const shown = channels
     .map((c, i) => i)
-    .filter((i) => (!only || channels[i].mode === only) && (!q || channels[i].name.toLowerCase().includes(q) || formatMhz(channels[i].rx).includes(q)));
+    .filter((i) => (!only || channels[i].mode === only) && (inZone === null || (channels[i].zone ?? "") === inZone) && (!q || channels[i].name.toLowerCase().includes(q) || formatMhz(channels[i].rx).includes(q)));
 
   const add = (c: Channel) => {
     setChannels([...channels, c]);
@@ -208,13 +217,18 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
   };
   const changeMode = (i: number, mode: Mode) => {
     const c = channels[i];
-    setChannel(i, { ...newChannel(mode), name: c.name, rx: c.rx, width: NARROW.includes(mode) ? 12500 : 25000 });
+    setChannel(i, { ...newChannel(mode), name: c.name, rx: c.rx, zone: c.zone, width: NARROW.includes(mode) ? 12500 : 25000 });
   };
 
   const c = picked !== null ? channels[picked] : undefined;
 
   return (
     <div className="space-y-3">
+      <datalist id="c62-zones">
+        {zones.map((z) => (
+          <option key={z} value={z} />
+        ))}
+      </datalist>
       {/* toolbar */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-56">
@@ -241,12 +255,33 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
               </option>
             ))}
           </select>
-          <button type="button" className={BTN} onClick={() => add({ ...newChannel(addMode), width: NARROW.includes(addMode) ? 12500 : 25000 })}>
+          <button
+            type="button"
+            className={BTN}
+            onClick={() => add({ ...newChannel(addMode), zone: inZone || undefined, width: NARROW.includes(addMode) ? 12500 : 25000 })}
+          >
             <Plus className="size-3.5" />
             channel
           </button>
         </div>
       </div>
+
+      {zones.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 text-sm">
+          <span className="mr-1 text-muted-foreground">zones</span>
+          <button type="button" onClick={() => setInZone(null)} className={cn(CHIP, inZone === null ? "border-foreground/60 text-foreground" : "border-input text-muted-foreground")}>
+            all
+          </button>
+          {zones.map((z) => (
+            <button key={z} type="button" onClick={() => setInZone(inZone === z ? null : z)} className={cn(CHIP, inZone === z ? "border-foreground/60 text-foreground" : "border-input text-muted-foreground")}>
+              {z}
+            </button>
+          ))}
+          <button type="button" onClick={() => setInZone(inZone === "" ? null : "")} className={cn(CHIP, inZone === "" ? "border-foreground/60 text-foreground" : "border-input text-muted-foreground")}>
+            no zone
+          </button>
+        </div>
+      )}
 
       {ticked.size > 0 && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-sm">
@@ -256,7 +291,7 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
             onChange={(e) => {
               const m = e.target.value as Mode;
               if (!m) return;
-              setChannels(channels.map((x, i) => (ticked.has(i) ? { ...newChannel(m), name: x.name, rx: x.rx, width: NARROW.includes(m) ? 12500 : 25000 } : x)));
+              setChannels(channels.map((x, i) => (ticked.has(i) ? { ...newChannel(m), name: x.name, rx: x.rx, zone: x.zone, width: NARROW.includes(m) ? 12500 : 25000 } : x)));
             }}
             className={cn(SELECT, "w-36")}
           >
@@ -267,6 +302,18 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
               </option>
             ))}
           </select>
+          <input
+            list="c62-zones"
+            placeholder="put in zone..."
+            className={cn(INPUT, "w-36")}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              const z = zoneName(e.currentTarget.value);
+              setChannels(channels.map((x, i) => (ticked.has(i) ? { ...x, zone: z || undefined } : x)));
+              e.currentTarget.value = "";
+            }}
+            title="a zone name, then enter; empty and enter: no zone"
+          />
           <button type="button" className={BTN} onClick={() => removeMany([...ticked])}>
             <Trash2 className="size-3.5" />
             delete
@@ -429,6 +476,16 @@ function ChannelPanel({
         <input value={c.name} onChange={(e) => set({ name: e.target.value.replace(/[^\x20-\x7e]/g, "") })} placeholder="name" className={INPUT} />
       </Field>
 
+      <Field label="zone" hint="long up and down on the radio go from zone to zone; empty: none">
+        <input
+          list="c62-zones"
+          value={c.zone ?? ""}
+          onChange={(e) => set({ zone: zoneName(e.target.value) || undefined })}
+          placeholder="none"
+          className={INPUT}
+        />
+      </Field>
+
       <div className="grid grid-cols-2 gap-3">
         <Field label="mode">
           <select value={c.mode} onChange={(e) => setMode(e.target.value as Mode)} className={SELECT}>
@@ -526,6 +583,23 @@ function ChannelPanel({
             </>
           )}
         </>
+      )}
+
+      {c.mode === "DMR" && (
+        <Field label="colour code" hint="received and sent on this channel; settings: Settings › DMR's">
+          <select
+            value={c.dmrCc ?? ""}
+            onChange={(e) => set({ dmrCc: e.target.value === "" ? undefined : Number(e.target.value) })}
+            className={SELECT}
+          >
+            <option value="">settings</option>
+            {Array.from({ length: 16 }, (_, i) => (
+              <option key={i} value={i}>
+                CC {i}
+              </option>
+            ))}
+          </select>
+        </Field>
       )}
 
       {c.mode === "DMR" && (

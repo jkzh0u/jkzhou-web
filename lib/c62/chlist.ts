@@ -72,6 +72,7 @@ const MACROS = [
   "DSTAR_CHANNEL",
   "YSF_CHANNEL",
   "KEY",
+  "ZONE",
 ];
 /** NXDN names sit with the DMR ones, marked in the ID's top byte */
 const NXDN_NAME_FLAG = 1 << 24;
@@ -90,6 +91,10 @@ const DMR_KEY_ID = 1;
 // Privacy keys (KEY), after the talkgroup filters (core/chlist.h)
 const KEYS_VERSION = 1;
 const KEYS_HEADER_SIZE = 16;
+/** Zones: an extension after the privacy keys (core/chlist.h) */
+const ZONE_VERSION = 1;
+const ZONE_HEADER_SIZE = 16;
+const MAX_ZONES = 64;
 const KEY_EVERY = 0xffff;
 /** enum keyringProto and enum keyringAlg (core/keyring.h) */
 const KEY_PROTOS: Record<string, number> = { DMR: 0, NXDN: 1 };
@@ -354,6 +359,8 @@ type Parsed = {
   /** KEY entries: channel index or KEY_EVERY, protocol, algorithm, key ID,
    *  5 key bytes */
   pkeys: { channel: number; proto: number; alg: number; keyId: number; key: Uint8Array }[];
+  /** ZONE entries: name and channel indexes, in the order first named */
+  zones: { name: Uint8Array; channels: number[] }[];
   skippedNxdn: number;
   skippedP25: number;
   skippedDv: number;
@@ -414,6 +421,7 @@ function parse(text: string, nxdn: boolean): Parsed {
     keys: [],
     tgf: new Map(),
     pkeys: [],
+    zones: [],
     skippedNxdn: 0,
     skippedP25: 0,
     skippedDv: 0,
@@ -431,8 +439,33 @@ function parse(text: string, nxdn: boolean): Parsed {
     out.filterNames.push(str(args[1], line));
   }
 
-  for (const { line, name, args: all } of items) {
+  // ZONE("Name"): the channels after it are in that zone, up to the next
+  // ZONE; ZONE() ends one; a name given again adds to it
+  let zone: { name: Uint8Array; channels: number[] } | null = null;
+  const pushChannel = out.channels.push.bind(out.channels);
+  out.channels.push = (...c: Parsed["channels"]) => {
+    for (let i = 0; i < c.length; i++) if (zone) zone.channels.push(out.channels.length + i);
+    return pushChannel(...c);
+  };
+  for (const { line, name, args: given } of items) {
+    let all = given;
     if (name === "KEY") continue;
+    if (name === "ZONE") {
+      if (given.length === 0 || (given.length === 1 && given[0].trim() === "")) {
+        zone = null;
+        continue;
+      }
+      if (given.length !== 1) throw new ListError(`line ${line}: ZONE("Name")`);
+      const z = str(given[0], line);
+      if (z.length < 1 || z.length > 15) throw new ListError(`line ${line}: zone name of 1 to 15 bytes`);
+      zone = out.zones.find((q) => sameBytes(q.name, z)) ?? null;
+      if (!zone) {
+        if (out.zones.length === MAX_ZONES) throw new ListError(`line ${line}: at most ${MAX_ZONES} zones`);
+        zone = { name: z, channels: [] };
+        out.zones.push(zone);
+      }
+      continue;
+    }
     // DMR and NXDN channels: TX or RX_ONLY may follow
     let txWord: string | null = null;
     let args = all;
@@ -447,6 +480,20 @@ function parse(text: string, nxdn: boolean): Parsed {
       if (m & ~TF_EVERY) throw new ListError(`line ${line}: an NXDN talkgroup takes only filters, TF(ID) or TF_EVERY`);
       tgMask = Number(m);
       args = all.slice(0, -1);
+    }
+    // DMR channels: CC(n), the colour code, after the key, as chlist.py
+    let dmrCc: number | null = null;
+    if (name === "DMR_CHANNEL") {
+      const rest: string[] = [];
+      for (const a of all.slice(WANT[name])) {
+        const m = /^CC\((.+)\)$/.exec(a.trim());
+        if (m) {
+          dmrCc = Number(num(m[1], line));
+          if (!(dmrCc >= 0 && dmrCc <= 15)) throw new ListError(`line ${line}: colour code ${dmrCc}: 0 to 15`);
+        } else rest.push(a);
+      }
+      all = [...all.slice(0, WANT[name]), ...rest];
+      args = all;
     }
     // P25 channels: NAC(0x293) and TX(hz) anywhere after the frequency, as
     // chlist.py; then TX, the talkgroup and radio ID
@@ -573,7 +620,7 @@ function parse(text: string, nxdn: boolean): Parsed {
         for (let i = 0; i < 5; i++) bytes[i] = Number((v >> BigInt(8 * (4 - i))) & BigInt(0xff));
         out.keys.push({ channel: out.channels.length, key: bytes });
       }
-      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_DMR, bw: BW_12_5, flags: txWord === "RX_ONLY" ? RX_ONLY : 0, rxt: 0, txt: 0, tflags: 0 });
+      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_DMR, bw: BW_12_5, flags: txWord === "RX_ONLY" ? RX_ONLY : 0, rxt: dmrCc === null ? 0 : dmrCc + 1, txt: 0, tflags: 0 });
     } else if (name === "NXDN_CHANNEL") {
       const freq = freqOf(args[1], line);
       const flags =
@@ -626,6 +673,8 @@ function parse(text: string, nxdn: boolean): Parsed {
       if (tgMask) out.tgf.set(tg + P25_NAME_FLAG, tgMask);
     }
   }
+  out.channels.push = pushChannel;
+  out.zones = out.zones.filter((z) => z.channels.length > 0);
   out.pkeys = privacyKeys(
     items.filter((i) => i.name === "KEY"),
     out.channels,
@@ -832,9 +881,41 @@ function buildTgf(p: Parsed, force: boolean): Uint8Array {
   return out.done();
 }
 
-/** The privacy keys extension; empty without any */
-function buildKeys(p: Parsed): Uint8Array {
-  if (!p.pkeys.length) return new Uint8Array(0);
+/** The zones extension; empty without any */
+function buildZones(p: Parsed): Uint8Array {
+  if (!p.zones.length) return new Uint8Array(0);
+  const recs = new Bytes();
+  const idx = new Bytes();
+  const names = new Bytes();
+  let entries = 0;
+  for (const z of p.zones) {
+    recs.u32(names.length);
+    recs.u16(entries);
+    recs.u16(z.channels.length);
+    names.bytes(z.name);
+    names.u8(0);
+    for (const c of z.channels) idx.u16(c);
+    entries += z.channels.length;
+  }
+  const body = new Bytes();
+  body.bytes(recs.done());
+  body.bytes(idx.done());
+  body.bytes(names.done());
+  const b = body.done();
+  const out = new Bytes();
+  out.bytes(new TextEncoder().encode("ZONE"));
+  out.u16(ZONE_VERSION);
+  out.u16(p.zones.length);
+  out.u32(ZONE_HEADER_SIZE + b.length);
+  out.u32(crc32(b));
+  out.bytes(b);
+  return out.done();
+}
+
+/** The privacy keys extension; empty without any, unless forced (zones
+ *  follow it) */
+function buildKeys(p: Parsed, force = false): Uint8Array {
+  if (!p.pkeys.length && !force) return new Uint8Array(0);
   const body = new Bytes();
   for (const k of p.pkeys) {
     body.u16(k.channel);
@@ -930,9 +1011,11 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
   img.u16(0);
   img.u32(strAt);
   img.bytes(rest);
-  // The keys follow the talkgroup filters, which follow the DMR extension:
-  // with keys, both are there, empty if need be
-  const keysExt = buildKeys(p);
+  // The zones follow the keys, which follow the talkgroup filters, which
+  // follow the DMR extension: with a later one, the earlier ones are there,
+  // empty if need be
+  const zoneExt = buildZones(p);
+  const keysExt = buildKeys(p, zoneExt.length > 0);
   const ext = buildDmr(p, keysExt.length > 0);
   if (ext.length) {
     img.zeros((4 - (img.length % 4)) % 4);
@@ -945,6 +1028,10 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
       if (keysExt.length) {
         img.zeros((4 - (img.length % 4)) % 4);
         img.bytes(keysExt);
+        if (zoneExt.length) {
+          img.zeros((4 - (img.length % 4)) % 4);
+          img.bytes(zoneExt);
+        }
       }
     }
   }

@@ -44,10 +44,14 @@ export type Channel = {
   /** P25 with transmit: the channel's own talkgroup and radio ID, 0 for Settings > P25's */
   p25Tg?: number;
   p25Id?: number;
+  /** DMR: the channel's colour code (0 to 15), undefined for Settings > DMR's */
+  dmrCc?: number;
   /** P25: the channel's own NAC (0x000 to 0xFFE), undefined for none */
   p25Nac?: number;
   /** P25 with transmit: a repeater's input, 0 for the receive frequency */
   p25TxHz?: number;
+  /** The zone it is in (ZONE), "" or undefined for none */
+  zone?: string;
 };
 
 export type Flags = {
@@ -192,8 +196,16 @@ export function readList(text: string): ChannelList {
       list.filters.push({ id: args[0], name: ascii(listString(args[1], line)) });
     }
   const n = (arg: string, line: number) => Number(listNumber(arg, line));
+  // ZONE("Name"): the channels after it are in that zone; ZONE() ends one
+  let zone = "";
+  const pushChannel = list.channels.push.bind(list.channels);
+  list.channels.push = (...c: Channel[]) => pushChannel(...c.map((x) => (zone ? { ...x, zone } : x)));
   for (const { line, name, args } of items) {
     const s = (i: number) => ascii(listString(args[i], line));
+    if (name === "ZONE") {
+      zone = args.length && args[0].trim() ? s(0) : "";
+      continue;
+    }
     if (name === "CPS_CHANNEL") {
       const f = n(args[1], line);
       list.channels.push({ ...newChannel(MODE_OF[n(args[2], line)]), name: s(0), rx: f, cps: true });
@@ -208,8 +220,14 @@ export function readList(text: string): ChannelList {
         txTone: readTone(args[5], line),
       });
     } else if (name === "DMR_CHANNEL") {
-      const rxOnly = args.length === 4 && args[3].trim() === "RX_ONLY";
-      list.channels.push({ ...newChannel("DMR"), name: s(0), rx: n(args[1], line), dmrTx: !rxOnly, key: s(2) });
+      let cc: number | undefined;
+      const extra = args.slice(3).filter((a) => {
+        const m = /^CC\((.+)\)$/.exec(a.trim());
+        if (m) cc = n(m[1], line);
+        return !m;
+      });
+      const rxOnly = extra.length === 1 && extra[0].trim() === "RX_ONLY";
+      list.channels.push({ ...newChannel("DMR"), name: s(0), rx: n(args[1], line), dmrTx: !rxOnly, key: s(2), dmrCc: cc });
     } else if (name === "NXDN_CHANNEL") {
       const word = args.length === 3 ? args[2].trim() : "";
       list.channels.push({
@@ -294,6 +312,7 @@ export function readList(text: string): ChannelList {
       list.keys.push({ mode, keyId: n(args[2], line), key: n(args[3], line), channel: args.length === 5 ? s(4) : "" });
     }
   }
+  list.channels.push = pushChannel;
   return list;
 }
 
@@ -315,7 +334,8 @@ function writeChannel(c: Channel): string {
   }
   if (c.mode === "DMR" || c.mode === "NXDN") {
     if (c.cps && !c.dmrTx && !c.key) return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
-    if (c.mode === "DMR") return `DMR_CHANNEL(${name}, ${c.rx}, ${quote(c.key)}${c.dmrTx ? "" : ", RX_ONLY"})`;
+    if (c.mode === "DMR")
+      return `DMR_CHANNEL(${name}, ${c.rx}, ${quote(c.key)}${c.dmrCc === undefined ? "" : `, CC(${c.dmrCc})`}${c.dmrTx ? "" : ", RX_ONLY"})`;
     return `NXDN_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : c.trunk ? `, ${c.trunk}` : ""})`;
   }
   if (c.mode === "P25" && !c.cps) {
@@ -341,7 +361,16 @@ export function writeList(list: ChannelList): string {
     if (lines.length) out.push("", `/* ${note} */`, ...lines);
   };
   const known = new Set(list.filters.map((f) => f.id));
-  section("Channels, in memory mode order", list.channels.map(writeChannel));
+  // Zones: ZONE("Name") before a zone's channels, ZONE() after them
+  const channelLines: string[] = [];
+  let zone = "";
+  for (const c of list.channels) {
+    const z = c.zone ?? "";
+    if (z !== zone) channelLines.push(z ? `ZONE(${quote(z)})` : "ZONE()");
+    zone = z;
+    channelLines.push(writeChannel(c));
+  }
+  section("Channels, in memory mode order; long up and down go through the zones", channelLines);
   section("DMR names for talkgroups and radio IDs", list.dmrNames.map((d) => `DMR_ID(${d.id}, ${quote(d.name)})`));
   section("NXDN names for talkgroups and units", list.nxdnNames.map((d) => `NXDN_ID(${d.id}, ${quote(d.name)}${d.tf ? `, ${d.tf}` : ""})`));
   section(
@@ -428,7 +457,7 @@ export function imageExtent(data: Uint8Array): number {
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let end = v.getUint32(8, true);
   if (end > data.length) return end;
-  for (const magic of ["DMRC", "TGFM", "KEYS"]) {
+  for (const magic of ["DMRC", "TGFM", "KEYS", "ZONE"]) {
     const at = align4(end);
     if (at + 16 > 0x10000) return end;
     if (at + 16 > data.length) return at + 16;
@@ -482,6 +511,8 @@ export function readImage(data: Uint8Array): ChannelList {
       else {
         c.width = mode === "DMR" ? 25000 : 12500;
         if (mode === "NXDN") c.trunk = flags & CONTROL ? "CC" : flags & TRAFFIC ? "TRUNK" : "";
+        // DMR: the colour code + 1 in the receive tone byte
+        if (mode === "DMR" && u8(at + 15) >= 1 && u8(at + 15) <= 16) c.dmrCc = u8(at + 15) - 1;
         c.dmrTx = !(flags & RX_ONLY);
         if (mode === "P25" && c.dmrTx) {
           // Its own talkgroup (tone bytes) and radio ID (tone flags, spare bytes)
@@ -592,6 +623,21 @@ export function readImage(data: Uint8Array): ChannelList {
     if (seen.has(k)) continue;
     seen.add(k);
     list.keys.push({ mode, keyId: u8(r + 4), key, channel });
+  }
+  if (!keysSize) return list;
+  const zoneAt = align4(keysAt + keysSize);
+  const zoneSize = whole(zoneAt, "ZONE", 16, 8, 12);
+  const nz = zoneSize ? u16(zoneAt + 6) : 0;
+  let entries = 0;
+  for (let i = 0; i < nz; i++) entries += u16(zoneAt + 16 + 8 * i + 6);
+  const zNamesAt = zoneAt + 16 + 8 * nz + 2 * entries;
+  for (let i = 0; i < nz; i++) {
+    const r = zoneAt + 16 + 8 * i;
+    const zname = cstr(zNamesAt, u32(r));
+    for (let j = 0; j < u16(r + 6); j++) {
+      const c = list.channels[u16(zoneAt + 16 + 8 * nz + 2 * (u16(r + 4) + j))];
+      if (c) c.zone = zname;
+    }
   }
   return list;
 }
