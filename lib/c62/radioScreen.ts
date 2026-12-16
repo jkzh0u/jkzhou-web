@@ -30,9 +30,6 @@ const WARN: Color = [255, 150, 30];
 const SDS_TEXT: Color = [255, 230, 140];
 const TX: Color = [240, 60, 50];
 const ALARM_RED: Color = [170, 0, 0];
-const GOOD: Color = [60, 230, 90];
-const FAIR: Color = [250, 200, 40];
-const POOR: Color = [240, 60, 50];
 
 /* The layout of the 128-line screens (ui.c _ui_calculateLayout()) */
 const PAD = 4;
@@ -204,14 +201,6 @@ function fit(g: Gfx, f: FontKey, width: number, prefix: string, name: string, su
   }
 }
 
-/** _ui_print2(): two pieces of text centred together, each in its colour */
-function print2(g: Gfx, y: number, f: FontKey, a: string, ca: Color, b: string, cb: Color) {
-  const wa = g.width(f, a), wb = g.width(f, b);
-  const x = Math.max(0, Math.floor((SCREEN_W - wa - wb) / 2));
-  g.print(x, y, f, "left", ca, a);
-  g.print(x + wa, y, f, "left", cb, b);
-}
-
 /** _ui_mdFit(): cut letters off the end until it fits */
 function cut(g: Gfx, f: FontKey, text: string, width: number) {
   let t = text;
@@ -242,7 +231,7 @@ function scroll(text: string, window: number, now: number, tickMs: number) {
 
 /* ---------- the status bar and the soft key footer (ui_main.c) ---------- */
 
-type Pill = 0 | 1 | 2 | 3 | 4; // idle, RX, call, scan, TX
+type Pill = 0 | 1 | 2 | 3 | 4 | 5; // idle, RX, call, scan, TX, no TX
 type Decode = 0 | 1 | 2 | 3 | 4; // no sync, good, fair, poor, plain (FM)
 
 /** What the body tells the frame while it is drawn, forgotten after each screen */
@@ -253,6 +242,8 @@ type Frame = {
   pill: Pill;
   note: string;
   noteActive: boolean;
+  noteZone?: boolean;
+  lock?: boolean;
   green: string | null;
   red: string | null;
   keysSet: boolean;
@@ -269,8 +260,8 @@ const FOOT_BG: Color = [36, 36, 40];
 const FOOT_TEXT: Color = [180, 180, 186];
 const KEY_GREEN: Color = [61, 220, 95];
 const KEY_RED: Color = [255, 90, 82];
-const PILL_BG: Color[] = [[200, 200, 206], [61, 220, 95], [90, 200, 250], [245, 181, 36], [229, 72, 77]];
-const PILL_TEXT = ["IDLE", "RX", "CALL", "SCAN", "TX"];
+const PILL_BG: Color[] = [[200, 200, 206], [61, 220, 95], [90, 200, 250], [245, 181, 36], [229, 72, 77], [110, 36, 40]];
+const PILL_TEXT = ["IDLE", "RX", "CALL", "SCAN", "TX", "NO TX"];
 const DECODE_COLOR: Color[] = [[150, 150, 158], [61, 220, 95], [245, 181, 36], [255, 90, 82], [235, 235, 240]];
 const BAR_TEXT_Y = 12;
 
@@ -311,7 +302,7 @@ function statusBar(g: Gfx, f: Frame, mode: string, charge: number, now: number, 
   g.rect(0, 0, pw, TOP_H, PILL_BG[f.pill]);
   g.px(pw - 1, 0, BAR_BG);
   g.px(pw - 1, TOP_H - 1, BAR_BG);
-  const pf = f.pill === 4 ? WHITE : BLACK;
+  const pf = f.pill >= 4 ? WHITE : BLACK;
   g.print(4, BAR_TEXT_Y, "u6", "left", pf, pt);
   g.print(5, BAR_TEXT_Y, "u6", "left", pf, pt);
 
@@ -360,21 +351,31 @@ function statusBar(g: Gfx, f: Frame, mode: string, charge: number, now: number, 
     right = x;
   }
 
-  // Middle: the mode, then the note; the note alone when both don't fit
+  // Middle: the mode always, then the note in what is left
   let x = pw + 4;
   let room = right - 4 - x;
   const wm = g.width("u6", mode);
-  if (!f.note || wm + 5 + g.width("u6", f.note) <= room) {
+  if (mode) {
     g.print(x, BAR_TEXT_Y, "u6", "left", BAR_TEXT, mode);
     x += wm + 5;
     room -= wm + 5;
+  }
+  if (f.lock && room > 12) {
+    // _ui_frameKeyed(): a padlock, 9 x 10, amber
+    const a: Color = [255, 191, 0];
+    const y = BAR_TEXT_Y;
+    g.rect(x + 2, y - 10, 5, 5, a, false);
+    g.rect(x + 3, y - 9, 3, 4, a, false);
+    g.rect(x, y - 5, 9, 6, a);
+    x += 14;
+    room -= 14;
   }
   if (f.note) {
     let note = f.note;
     const space = note.indexOf(" ");
     if (g.width("u6", note) > room && space >= 0) note = note.slice(space + 1);
     note = scrollFit(g, "u6", note, room, now);
-    if (note) g.print(x, BAR_TEXT_Y, "u6", "left", f.noteActive ? [245, 181, 36] : [160, 160, 168], note);
+    if (note) g.print(x, BAR_TEXT_Y, "u6", "left", f.noteZone ? [90, 200, 255] : f.noteActive ? [245, 181, 36] : [160, 160, 168], note);
   }
 }
 
@@ -438,13 +439,12 @@ function freqTail(g: Gfx, x: number, y: number, f: FontKey, c: Color, text: stri
   const len = text.length;
   const isFreq = len >= 9 && text[len - 6] === "." && /^\d{5}$/.test(text.slice(len - 5));
   if (!isFreq) {
-    g.print(x, y, f, x === 0 ? "center" : "left", c, text);
+    g.print(x === 0 ? PAD : x, y, f, "left", c, text);
     return;
   }
   const head = text.slice(0, len - 2);
   const wh = g.width(f, head);
-  const wt = g.width(tail, text.slice(len - 2));
-  if (x === 0) x = Math.max(0, Math.floor((SCREEN_W - wh - wt - 1) / 2));
+  if (x === 0) x = PAD;
   g.print(x, y, f, "left", c, head);
   g.print(x + wh + 1, y, tail, "left", c, text.slice(len - 2));
 }
@@ -501,8 +501,27 @@ const BIG_Y = LINE3 - 6;
 const SMALL_Y = LINE4 - 3;
 
 /** _ui_mdBigLine(): the largest font that fits, a smaller one made bold */
+/** The channel number drawn small by the next big line (ui_bigNum) */
+let bigNum: string | null = null;
+/** The header under the status bar had something in it (ui_headerShown) */
+let hdr = false;
+/** The body's offset: lower under a header, a little higher without */
+/** The mode screens sit higher, top aligned (UI_BODY_UP); TETRA's do not */
+let upShift = 0;
+const bodyOff = () => (hdr ? BODY_DOWN : -4) - upShift;
+const line1Y = () => LINE1 + 2 + (hdr ? 10 : 0) - upShift;
+
+function numChip(g: Gfx, y: number): number {
+  const num = bigNum;
+  bigNum = null;
+  if (!num) return 0;
+  g.print(PAD, y, "u6", "left", [115, 115, 120], num);
+  return g.width("u6", num) + 4;
+}
+
 function bigLine(g: Gfx, y: number, largest: FontKey, margin: number, prefix: string | null, cp: Color, text: string, ct: Color) {
-  const room = SCREEN_W - 2 * (PAD + margin);
+  const chip = numChip(g, y);
+  const room = SCREEN_W - 2 * (PAD + margin) - chip;
   let font: FontKey = "u8";
   let wp = 0, wt = 0, bold = 0;
   let fitted = text;
@@ -518,7 +537,7 @@ function bigLine(g: Gfx, y: number, largest: FontKey, margin: number, prefix: st
     fitted = cut(g, font, fitted, room - wp - bold);
     wt = g.width(font, fitted) + bold;
   }
-  const x = Math.max(0, Math.floor((SCREEN_W - wp - wt) / 2));
+  const x = PAD + margin + chip;
   if (prefix !== null) g.print(x, y, font, "left", cp, prefix);
   const tx = x + wp;
   g.print(tx, y, font, "left", ct, fitted);
@@ -531,7 +550,8 @@ function bigLine(g: Gfx, y: number, largest: FontKey, margin: number, prefix: st
 function pieces(g: Gfx, y: number, f: FontKey, p: [string, Color][]) {
   const gap = g.width(f, "  ");
   const total = p.reduce((s, [t], i) => s + g.width(f, t) + (i > 0 ? gap : 0), 0);
-  let x = Math.max(0, Math.floor((SCREEN_W - total) / 2));
+  void total;
+  let x = PAD;
   p.forEach(([t, c], i) => {
     if (i > 0) x += gap;
     g.print(x, y, f, "left", c, t);
@@ -545,7 +565,8 @@ function bigFreq(g: Gfx, y: number, hz: number, c: Color) {
   const small = pad(Math.floor((hz % 1000) / 10), 2);
   const wb = g.width("u16", big);
   const ws = g.width("u10", small);
-  const x = Math.max(0, Math.floor((SCREEN_W - wb - ws - 2) / 2));
+  void ws;
+  const x = PAD;
   g.print(x, y, "u16", "left", c, big);
   g.print(x + wb + 2, y, "u10", "left", c, small);
 }
@@ -555,13 +576,12 @@ function smallLine(g: Gfx, y: number, c: Color, text: string) {
   const len = text.length;
   const isFreq = len >= 9 && text[len - 6] === "." && /^\d{5}$/.test(text.slice(len - 5));
   if (!isFreq) {
-    g.print(0, y, "u8", "center", c, text);
+    g.print(PAD, y, "u8", "left", c, text);
     return;
   }
   const head = text.slice(0, len - 2);
   const wh = g.width("u8", head);
-  const wt = g.width("u6", text.slice(len - 2));
-  const x = Math.max(0, Math.floor((SCREEN_W - wh - wt - 1) / 2));
+  const x = PAD;
   g.print(x, y, "u8", "left", c, head);
   g.print(x + wh + 1, y, "u6", "left", c, text.slice(len - 2));
 }
@@ -574,7 +594,32 @@ function power(st: Fields) {
 
 function stepText(st: Fields) {
   const step = n(st.st);
-  return step % 1000 === 0 ? `VFO  step ${step / 1000}k` : `VFO  step ${Math.floor(step / 1000)}.${pad(Math.floor((step % 1000) / 10), 2)}k`;
+  return step % 1000 === 0 ? `Step ${step / 1000}k` : `Step ${Math.floor(step / 1000)}.${pad(Math.floor((step % 1000) / 10), 2)}k`;
+}
+
+/** _ui_mdIdleSmall(): under the name its frequency, under the VFO the step */
+function idleSmall(g: Gfx, y: number, d: ScreenData) {
+  smallLine(g, y, MUTED, d.st.vm === "1" ? mhz5(n(d.st.f)) : stepText(d.st));
+}
+
+/** _ui_mdDetail(): what the channel sends and how, under the frequency */
+function detail(g: Gfx, y: number, d: ScreenData) {
+  const st = d.st, set = d.set;
+  const ro = st.ro === "1";
+  let t = "";
+  if (st.m === "F") {
+    const rx = n(st.f), tx = n(st.txf) || rx;
+    t = ro ? "RX only" : tx !== rx ? `TX ${mhz5(tx)}` : "Simplex";
+  } else if (st.m === "D") {
+    const ts = n(set?.slot) || 1;
+    t = ro ? `TS${ts}  RX only` : `TS${ts}  TG ${n(set?.dtxtg) || 1}  ID ${n(set?.dtxid) || 1}`;
+  } else if (st.m === "N") {
+    const ran = n(set?.ntxran);
+    t = ro ? "RX only" : `RAN ${ran ? ran - 1 : 1}  TG ${n(set?.ntxtg) || 1}  ID ${n(set?.ntxid) || 1}`;
+  } else if (st.m === "P") {
+    t = ro ? "RX only" : `TG ${n(set?.ptxtg) || 1}  ID ${n(set?.ptxid) || 1}`;
+  }
+  if (t) g.print(PAD, y + 13, "u6", "left", MUTED, t);
 }
 
 /** _ui_drawFmMain() */
@@ -587,9 +632,26 @@ function drawFm(g: Gfx, d: ScreenData, f: Frame) {
   const rxHz = n(st.f);
   const txHz = n(st.txf) || rxHz;
 
+  const tte = st.tte === "1", rte = st.rte === "1";
+  // Transmitting: the call card, as in DMR
+  if (tx) {
+    const tone = tte ? `  CTC ${st.tt}` : "";
+    callCard(g, {
+      label: "TRANSMITTING",
+      labelColor: TX,
+      state: null,
+      stateColor: TX,
+      dst: mhz5(txHz),
+      dstColor: TX,
+      name: memory ? st.ch || undefined : undefined,
+      src: d.set?.call || "this radio",
+      place: memory ? `${mhz5(txHz)}${tone}` : `${st.bw === "125" ? "12.5k" : "25k"}${tone}`,
+    });
+    meter(f, "PWR", 0, "MIC", 0, true);
+    return;
+  }
   // Line 1: width, tones, shift, power
   const p: [string, Color][] = [[st.bw === "125" ? "12.5k" : "25k", MUTED]];
-  const tte = st.tte === "1", rte = st.rte === "1";
   const same = st.tt === st.rt;
   const tone = tte && rte && same ? `${st.tdcs === "1" ? "" : "TSQ "}${st.tt}` : tte && rte ? `T${st.tt} R${st.rt}` : tte ? `T ${st.tt}` : rte ? `R ${st.rt}` : "";
   if (tone) p.push([tone, DETAIL]);
@@ -600,7 +662,10 @@ function drawFm(g: Gfx, d: ScreenData, f: Frame) {
     p.push([a >= 1e6 ? `${sign}${Math.floor(a / 1e6)}.${Math.floor((a % 1e6) / 1e5)}M` : `${sign}${Math.floor(a / 1000)}k`, YELLOW]);
   }
   p.push([power(st), MUTED]);
-  pieces(g, LINE1 + 2, "u6", p);
+  if (!(n(d.set?.dw) !== 0 && n(d.set?.dwf) !== 0 && !st.scan)) {
+    header(g, d, f, "");
+    pieces(g, line1Y(), "u6", p);
+  }
   if (n(d.set?.vox) !== 0) {
     f.note = "VOX";
     f.noteActive = true;
@@ -612,13 +677,51 @@ function drawFm(g: Gfx, d: ScreenData, f: Frame) {
   }
   if (rx) raise(f, 1);
 
+  // Dual-Watch on: A (the channel) on top, B (Watch freq) below; the side
+  // tuned now lit, the main side's letter in yellow (st dwb: 1 B main, 2
+  // B main and tuned)
+  const dwf = n(d.set?.dwf);
+  if (n(d.set?.dw) !== 0 && dwf !== 0 && !st.scan) {
+    const onB = n(st.wf) !== 0 || st.dwb === "2";
+    const mainB = st.dwb !== undefined && st.dwb !== "0";
+    const live = tx ? TX : rx ? VOICE : WHITE;
+    // Two blocks, a line between: a small info line (letter, width, tone,
+    // name), MAIN on the side that transmits, the frequency large
+    const info: Color = [120, 150, 210];
+    const top = TOP_H; // layout.top_pos.y + 6
+    const half = Math.floor((SMALL_Y + 14 - top) / 2);
+    for (let side = 0; side < 2; side++) {
+      const isB = side === 1;
+      const main = isB === mainB;
+      const tuned = isB === onB;
+      const y0 = top + side * half;
+      g.print(PAD + 2, y0 + 9, "u6", "left", main ? YELLOW : info, isB ? "B" : "A");
+      const t = !isB && tte ? `CTC ${st.tt}` : "";
+      g.print(PAD + 14, y0 + 9, "u6", "left", info, `${st.bw === "125" ? "N" : "W"} ${t} ${!isB && memory ? st.ch || "" : ""}`);
+      if (main) {
+        const w = g.width("u6", "MAIN") + 6;
+        const bx = SCREEN_W - PAD - w - 2;
+        g.rect(bx, y0 + 1, w, 10, YELLOW);
+        g.print(bx + 3, y0 + 9, "u6", "left", BLACK, "MAIN");
+      }
+      const fy = y0 + half - 8;
+      g.print(PAD + 10, fy, "u12", "left", tuned ? live : WHITE, mhz5(isB ? dwf : rxHz));
+      if (tuned && (rx || tx)) g.rect(PAD + 1, fy - 10, 4, 10, live);
+    }
+    g.line(PAD, top + half - 1, SCREEN_W - PAD, top + half - 1, [60, 60, 60]);
+    const slevel = rssiToSlevel(n(st.r));
+    if (tx) meter(f, "SIG", slevel, "MIC", 0, true);
+    else meter(f, "SIG", slevel, "SQL", n(d.set?.sql), false);
+    return;
+  }
+
   const freq = mhz5(tx ? txHz : rxHz);
   let text: string;
   if (memory) {
-    bigLine(g, BIG_Y, "u16", 0, null, color, st.ch || "", color);
-    text = `Ch ${st.cn ?? ""}  ${freq}`;
+    bigLine(g, BIG_Y + bodyOff(), "u16", 0, null, color, st.ch || "", color);
+    text = freq;
   } else {
-    bigFreq(g, BIG_Y, tx ? txHz : rxHz, color);
+    bigFreq(g, BIG_Y + bodyOff(), tx ? txHz : rxHz, color);
     text = txHz !== rxHz ? `${tx ? "RX" : "TX"} ${mhz5(tx ? rxHz : txHz)}` : stepText(st);
   }
   const slevel = rssiToSlevel(n(st.r));
@@ -627,7 +730,8 @@ function drawFm(g: Gfx, d: ScreenData, f: Frame) {
   else if (rx) text = `Receiving  S${slevel}`;
   // Dual-Watch stopped on its frequency: heard, or answered, there
   if (n(st.wf) !== 0) text = `Watch ${mhz5(n(st.wf))}`;
-  smallLine(g, SMALL_Y, tx ? TX : rx || n(st.wf) !== 0 ? VOICE : MUTED, text);
+  smallLine(g, SMALL_Y + bodyOff(), tx ? TX : rx || n(st.wf) !== 0 ? VOICE : MUTED, text);
+  if (!tx && !rx) detail(g, SMALL_Y + bodyOff(), d);
 
   const sql = n(d.set?.sql);
   if (tx) meter(f, "SIG", slevel, "MIC", 0, true);
@@ -681,6 +785,36 @@ function drawM17(g: Gfx, d: ScreenData, f: Frame) {
   meter(f, "SIG", slevel, "MIC", 0, tx);
 }
 
+/** _ui_mdHeader(): under the status bar, the channel number or VFO and the
+ *  filter (amber) on the left, the zone on the right (st zn; "-": none) */
+function header(g: Gfx, d: ScreenData, f: Frame, filter: string) {
+  const st = d.st;
+  const y = TOP_H + 10;
+  hdr = false;
+  let x = PAD;
+  const memory = st.vm === "1";
+  if (memory && st.zn && st.zn !== "-") {
+    g.print(x, y, "u6", "left", [90, 200, 255], st.zn);
+    x += g.width("u6", st.zn) + 4;
+    if (st.zp) {
+      g.print(x, y, "u6", "left", MUTED, st.zp);
+      x += g.width("u6", st.zp);
+    }
+    x += 2;
+    hdr = true;
+  }
+  if (memory && st.key === "1") f.lock = true;
+  if (memory) bigNum = st.cn ?? null;
+  if (filter) {
+    const right = SCREEN_W - PAD;
+    if (x < right) g.print(x, y, "u6", "left", filter.startsWith("Hold") ? [255, 80, 170] : [245, 181, 36], cut(g, "u6", filter, right - x));
+    hdr = true;
+  }
+}
+
+/** Under the header, the body of an idle screen sits lower (px) */
+const BODY_DOWN = 6;
+
 /** The line 1 of the DMR and NXDN screens with no call: what was heard last */
 function heardLine(g: Gfx, d: ScreenData, mode: string, extra: [string, Color][]) {
   const p: [string, Color][] = mode ? [[mode, MUTED]] : [];
@@ -698,7 +832,7 @@ function heardLine(g: Gfx, d: ScreenData, mode: string, extra: [string, Color][]
     else if (step === 1 && p.length > 1 && mode) p.shift();
     else if (step === 2 && p.length > 1 && /^(CC|RAN)/.test(p[p.length - 1][0])) p.pop();
   }
-  pieces(g, LINE1 + 2, "u6", p);
+  pieces(g, line1Y(), "u6", p);
 }
 
 /** _ui_mdCardState(): the privacy with a lock, else how long it talks, else ended */
@@ -764,10 +898,11 @@ function drawDmr(g: Gfx, d: ScreenData, f: Frame) {
     meter(f, "PWR", 0, "MIC", 0, true);
     return;
   }
-  // The filters, a note on the status bar, active while they hide calls
+  // The filters: on the status bar during a call, else in the header
   const slots = n(d.set?.slot), cc = n(d.set?.cc);
-  if (slots || cc) {
-    f.note = [slots ? `TS${slots}` : "", cc ? `CC${cc - 1}` : ""].filter(Boolean).join(" ");
+  const filt = [slots ? `TS${slots}` : "", cc ? `CC${cc - 1}` : ""].filter(Boolean).join(" ");
+  if (filt && st.shw === "1") {
+    f.note = filt;
     f.noteActive = true;
   }
 
@@ -779,16 +914,16 @@ function drawDmr(g: Gfx, d: ScreenData, f: Frame) {
   }
   const locked = st.lock === "1";
   const extra: [string, Color][] = [];
-  if (!d.lastHeard && locked) extra.push([st.bs === "1" ? "Repeater idle" : "Simplex", MUTED]);
+  if (!d.lastHeard) extra.push([locked ? (st.bs === "1" ? "Repeater idle" : "Simplex") : "No calls yet", MUTED]);
   if (locked && st.cc !== undefined) extra.push([`CC ${st.cc}`, PLACE]);
+  header(g, d, f, filt);
   heardLine(g, d, "", extra);
   const hz = n(st.f);
-  if (memory) bigLine(g, BIG_Y, "u16", 0, null, WHITE, st.ch || "", WHITE);
-  else bigFreq(g, BIG_Y, hz, WHITE);
-  if (memory) smallLine(g, SMALL_Y, MUTED, `Ch ${st.cn ?? ""}  ${mhz5(hz)}`);
-  else if (!locked) g.print(0, SMALL_Y, "u8", "center", MUTED, "listening");
+  if (memory) bigLine(g, BIG_Y + bodyOff(), "u16", 0, null, WHITE, st.ch || "", WHITE);
+  else bigFreq(g, BIG_Y + bodyOff(), hz, WHITE);
+  if (!locked) { idleSmall(g, SMALL_Y + bodyOff(), d); detail(g, SMALL_Y + bodyOff(), d); }
   else if (st.bs === "1")
-    pieces(g, SMALL_Y, "u8", [1, 2].map((t): [string, Color] => {
+    pieces(g, SMALL_Y + bodyOff(), "u8", [1, 2].map((t): [string, Color] => {
       const on = st[`ts${t}`] === "1";
       return [`TS${t} ${on ? "call" : "idle"}`, on ? TALK : MUTED];
     }));
@@ -809,18 +944,18 @@ function drawNxdn(g: Gfx, d: ScreenData, f: Frame) {
   }
   const locked = st.lock === "1";
   const extra: [string, Color][] = [];
-  if (!d.lastHeard && locked) extra.push(["Carrier", MUTED]);
+  if (!d.lastHeard) extra.push([locked ? "Carrier" : "No calls yet", MUTED]);
   if (locked && st.ran !== undefined) extra.push([`RAN ${st.ran}`, PLACE]);
-  heardLine(g, d, st.cch === "1" ? "NXDN CC" : "NXDN", extra);
+  header(g, d, f, d.inf.flt && d.inf.flti !== "0" ? `TG ${d.inf.flt}` : "");
+  heardLine(g, d, st.cch === "1" ? "Control" : "", extra);
   const hz = n(st.f);
-  if (memory) bigLine(g, BIG_Y, "u16", 0, null, WHITE, st.ch || "", WHITE);
-  else bigFreq(g, BIG_Y, hz, WHITE);
+  if (memory) bigLine(g, BIG_Y + bodyOff(), "u16", 0, null, WHITE, st.ch || "", WHITE);
+  else bigFreq(g, BIG_Y + bodyOff(), hz, WHITE);
   // Roaming: looking for the strongest site, or on another site's channel (no cn)
   if (st.srch === "1") raise(f, 3);
-  if (st.srch === "1") smallLine(g, SMALL_Y, YELLOW, "Searching sites");
-  else if (memory && st.cch === "1" && st.cn === undefined) smallLine(g, SMALL_Y, MUTED, `Roamed  ${mhz5(hz)}`);
-  else if (memory) smallLine(g, SMALL_Y, MUTED, `Ch ${st.cn ?? ""}  ${mhz5(hz)}`);
-  else if (!locked) g.print(0, SMALL_Y, "u8", "center", MUTED, "listening");
+  if (st.srch === "1") smallLine(g, SMALL_Y + bodyOff(), YELLOW, "Searching sites");
+  else if (memory && st.cch === "1" && st.cn === undefined) smallLine(g, SMALL_Y + bodyOff(), MUTED, `Roamed  ${mhz5(hz)}`);
+  else if (!locked) { idleSmall(g, SMALL_Y + bodyOff(), d); detail(g, SMALL_Y + bodyOff(), d); }
   digitalMeter(f, st);
 }
 
@@ -862,39 +997,38 @@ function drawP25(g: Gfx, d: ScreenData, f: Frame) {
   // No call. Line 1: the last call heard, else what the radio hears
   const locked = st.lock === "1";
   const slevel = n(st.sl);
+  header(g, d, f, d.inf.flt && d.inf.flti !== "0" ? `TG ${d.inf.flt}` : "");
   const p: [string, Color][] = [];
   if (d.lastHeard) {
-    p.push(["Last", MUTED], [d.lastHeard.name, HEARD], [`${age(d.now - d.lastHeard.at)} ago`, MUTED]);
+    p.push([d.lastHeard.name, HEARD], [`${age(d.now - d.lastHeard.at)} ago`, MUTED]);
   } else if (locked) {
-    p.push([st.cch === "1" ? "Control channel" : "P25 carrier", PLACE], ["no calls yet", MUTED]);
-  } else if (slevel >= 2) {
-    p.push([`Signal S${slevel}`, WARN], ["not P25", MUTED]);
-  } else p.push(["No signal", MUTED]);
+    p.push([st.cch === "1" ? "Control channel" : "Carrier", PLACE], ["no calls yet", MUTED]);
+  } else p.push(["No calls yet", MUTED]);
+  void slevel;
   // Too wide: "ago" goes, then "Last"
   for (let step = 0; step < 2; step++) {
     const gap = g.width("u6", "  ");
     const total = p.reduce((s, [t], i) => s + g.width("u6", t) + (i > 0 ? gap : 0), 0);
     if (total <= SCREEN_W - 2 * PAD) break;
     if (step === 0) p.forEach((piece) => (piece[0] = piece[0].replace(" ago", "")));
-    else if (p.length > 1 && p[0][0] === "Last") p.shift();
+    else if (p.length > 2) p.splice(2, 1);
   }
-  pieces(g, LINE1 + 2, "u6", p);
+  pieces(g, line1Y(), "u6", p);
   const hz = n(st.f);
-  if (memory) bigLine(g, BIG_Y, "u16", 0, null, WHITE, st.ch || "", WHITE);
-  else bigFreq(g, BIG_Y, hz, WHITE);
+  if (memory) bigLine(g, BIG_Y + bodyOff(), "u16", 0, null, WHITE, st.ch || "", WHITE);
+  else bigFreq(g, BIG_Y + bodyOff(), hz, WHITE);
   // Below it: a Phase 2 call not followed, the channel, the site, the NAC
   const site = st.site?.split("-");
   if (st.srch === "1") raise(f, 3);
-  if (st.srch === "1") smallLine(g, SMALL_Y, YELLOW, "Searching sites");
+  if (st.srch === "1") smallLine(g, SMALL_Y + bodyOff(), YELLOW, "Searching sites");
   else if (st.p2dst !== undefined) {
     const dst = st.p2n || `${st.p2g === "0" ? "To" : "TG"} ${st.p2dst}`;
-    smallLine(g, SMALL_Y, WARN, cut(g, "u8", `Ph2 ${dst}  TS${st.p2s ?? ""}`, SCREEN_W - 2 * PAD));
-  } else if (memory && st.cch === "1" && st.cn === undefined) smallLine(g, SMALL_Y, MUTED, `Roamed  ${mhz5(hz)}`);
-  else if (memory) smallLine(g, SMALL_Y, MUTED, `Ch ${st.cn ?? ""}  ${mhz5(hz)}`);
+    smallLine(g, SMALL_Y + bodyOff(), WARN, cut(g, "u8", `Ph2 ${dst}  TS${st.p2s ?? ""}`, SCREEN_W - 2 * PAD));
+  } else if (memory && st.cch === "1" && st.cn === undefined) smallLine(g, SMALL_Y + bodyOff(), MUTED, `Roamed  ${mhz5(hz)}`);
   else if (st.cch === "1" && site && site.length === 3)
-    smallLine(g, SMALL_Y, MUTED, `P25 trunked  site ${site[2]}${st.ph2 === "1" ? "  Ph2" : ""}`);
-  else if (locked && st.nac !== undefined) smallLine(g, SMALL_Y, MUTED, `P25  NAC ${st.nac.toUpperCase()}`);
-  else smallLine(g, SMALL_Y, MUTED, "P25");
+    smallLine(g, SMALL_Y + bodyOff(), MUTED, `Trunked  site ${site[2]}${st.ph2 === "1" ? "  Ph2" : ""}`);
+  else if (locked && st.nac !== undefined && !memory) smallLine(g, SMALL_Y + bodyOff(), MUTED, `NAC ${st.nac.toUpperCase()}`);
+  else if (!locked) { idleSmall(g, SMALL_Y + bodyOff(), d); detail(g, SMALL_Y + bodyOff(), d); }
   digitalMeter(f, st);
 }
 
@@ -940,12 +1074,13 @@ function drawDv(g: Gfx, d: ScreenData, f: Frame) {
     return;
   }
   const locked = st.lock === "1";
-  heardLine(g, d, name, !d.lastHeard && locked ? [["Carrier", MUTED]] : []);
+  void name;
+  header(g, d, f, "");
+  heardLine(g, d, "", !d.lastHeard && locked ? [["Carrier", MUTED]] : []);
   const hz = n(st.f);
-  if (memory) bigLine(g, BIG_Y, "u16", 0, null, WHITE, st.ch || "", WHITE);
-  else bigFreq(g, BIG_Y, hz, WHITE);
-  if (memory) smallLine(g, SMALL_Y, MUTED, `Ch ${st.cn ?? ""}  ${mhz5(hz)}`);
-  else if (!locked) g.print(0, SMALL_Y, "u8", "center", MUTED, "listening");
+  if (memory) bigLine(g, BIG_Y + bodyOff(), "u16", 0, null, WHITE, st.ch || "", WHITE);
+  else bigFreq(g, BIG_Y + bodyOff(), hz, WHITE);
+  if (!locked) { idleSmall(g, SMALL_Y + bodyOff(), d); detail(g, SMALL_Y + bodyOff(), d); }
   digitalMeter(f, st);
 }
 
@@ -965,7 +1100,8 @@ function arrow(g: Gfx, x: number, y: number, height: number, c: Color) {
 
 /** _ui_tetraBigLine(): a prefix (or an arrow for null) and the text, largest font that fits */
 function tetraBigLine(g: Gfx, y: number, largest: FontKey, prefix: string | null, cp: Color, text: string, ct: Color) {
-  const room = SCREEN_W - 2 * (PAD + g.height("u8") + 2);
+  const chip = numChip(g, y);
+  const room = SCREEN_W - 2 * PAD - chip;
   let font: FontKey = "u8";
   let wp = 0, wt = 0, height = 0;
   for (const f of BIG_FONTS) {
@@ -976,7 +1112,7 @@ function tetraBigLine(g: Gfx, y: number, largest: FontKey, prefix: string | null
     wt = g.width(f, text);
     if (wp + wt <= room) break;
   }
-  const x = Math.max(0, Math.floor((SCREEN_W - wp - wt) / 2));
+  const x = PAD + chip;
   if (prefix !== null) g.print(x, y, font, "left", cp, prefix);
   else arrow(g, x, y, height, cp);
   g.print(x + wp, y, font, "left", ct, text);
@@ -1021,49 +1157,70 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
     return;
   }
 
-  // _ui_drawTetraIdle()
-  const memory = st.vm === "1";
+  // _ui_drawTetraIdle(): the header (channel, filter, zone), the body lower
+  // line 1 is the filter's; the small line the last call's unless it says
+  // something else (scanning, the cell just left)
+  let call = true;
   const freq = mhz5(n(st.f));
-  const channel = memory && st.cn ? `Ch ${st.cn}  ` : "";
+  const channel = "";
   const width = SCREEN_W - 2 * PAD;
   const searching = inf.srch === "1";
   // The mode is on the status bar: no T before the station, no mast beside it
   if (searching || !sync) raise(f, 3);
+  const filt = d.inf.flt && d.inf.flti !== "0" ? `TG ${d.inf.flt}` : "";
+  header(g, d, f, "");
+  if (!sync || searching) bigNum = null;
   if (!sync) {
-    tetraBigLine(g, BIG_Y, "u16", "", MUTED, searching ? "scanning" : "searching", searching ? WARN : MUTED);
+    tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, searching ? "scanning" : "searching", searching ? WARN : MUTED);
     const text = st.ch ? fit(g, "u8", width, "", st.ch, "") : `${channel}${freq}`;
-    freqTail(g, 0, SMALL_Y, "u8", MUTED, text);
+    if (searching) {
+      call = false;
+      freqTail(g, 0, SMALL_Y + bodyOff(), "u8", MUTED, text);
+    }
   } else {
     if (!inf.dl) {
-      tetraBigLine(g, BIG_Y, "u16", "", MUTED, `${st.mcc ?? 0}-${st.mnc ?? 0} CC ${inf.cc ?? 0}`, WHITE);
-      freqTail(g, 0, SMALL_Y, "u8", MUTED, `${channel}${freq}`);
+      tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, `${st.mcc ?? 0}-${st.mnc ?? 0} CC ${inf.cc ?? 0}`, WHITE);
     } else {
       const moved = inf.mv !== undefined && n(inf.mv) + d.infAge < 5000;
       let text: string;
       if (moved) {
-        tetraBigLine(g, BIG_Y, "u16", null, VOICE, where, VOICE);
+        tetraBigLine(g, BIG_Y + bodyOff(), "u16", null, VOICE, where, VOICE);
         text = inf.pdl ? fit(g, "u8", width, "from ", inf.pdln || "", "") : `${channel}${freq}`;
       } else {
-        tetraBigLine(g, BIG_Y, "u16", "", MUTED, where, WHITE);
+        tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, where, WHITE);
         text = `${channel}${freq}`;
       }
-      if (searching && !moved) g.print(0, SMALL_Y, "u8", "center", WARN, "scanning");
-      else {
-        freqTail(g, 0, SMALL_Y, "u8", MUTED, text);
-        if (inf.aenc === "1") g.print(PAD, SMALL_Y, "u8", "right", WARN, "enc");
+      if (searching && !moved) {
+        call = false;
+        g.print(PAD, SMALL_Y + bodyOff(), "u8", "left", WARN, "scanning");
+      } else if (moved) {
+        call = false;
+        freqTail(g, 0, SMALL_Y + bodyOff(), "u8", MUTED, text);
+        if (inf.aenc === "1") g.print(PAD, SMALL_Y + bodyOff(), "u8", "right", WARN, "enc");
       }
     }
   }
+
+  // below the cell, where the frequency was: the filter, unless that line
+  // says something else
+  if (call) g.print(PAD, SMALL_Y + bodyOff(), "u8", "left", filt ? [245, 181, 36] : MUTED, cut(g, "u8", filt || "All talkgroups", width));
+  // The detail line: the network, colour code, cell load, neighbours
+  if (sync && inf.dl !== undefined) {
+    const load = ["", "  low", "  med", "  high"][n(st.load ?? inf.load)] ?? "";
+    const nb = n(st.nb ?? inf.nb);
+    g.print(PAD, SMALL_Y + bodyOff() + 13, "u6", "left", MUTED, `${st.mcc ?? 0}-${st.mnc ?? 0}  CC ${inf.cc ?? 0}${load}${nb ? `  ${nb} nb` : ""}`);
+  }
+  const L1 = LINE1 + 2 + (hdr ? 10 : 0);
 
   // _ui_drawTetraLine1(): the last SDS, else the last call heard, else the figures
   if (inf.sdss && n(inf.sdsa) + d.infAge < 30000) {
     const label = fit(g, "u8", width / 2, "", inf.sdsn || inf.sdss, ":");
     const wl = g.width("u8", label) + g.width("u8", " ");
-    g.print(PAD, LINE1, "u8", "left", WHITE, label);
+    g.print(PAD, L1, "u8", "left", WHITE, label);
     const room = width - wl;
     const window = Math.max(1, Math.min(31, Math.floor(room / g.width("u8", "0"))));
     const msg = cut(g, "u8", scroll(`${inf.sds ?? ""}   `, window, d.now, 100), room);
-    g.print(PAD + wl, LINE1, "u8", "left", SDS_TEXT, msg);
+    g.print(PAD + wl, L1, "u8", "left", SDS_TEXT, msg);
     return;
   }
   if (d.set?.tlast === "0") return;
@@ -1073,44 +1230,19 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
     const ws = g.width("u8", suffix);
     const wn = g.width("u8", name);
     if (wn + ws <= width) {
-      const x = Math.max(0, Math.floor((SCREEN_W - wn - ws) / 2));
-      g.print(x, LINE1, "u8", "left", HEARD, name);
-      g.print(x + wn, LINE1, "u8", "left", MUTED, suffix);
+      const x = PAD;
+      g.print(x, L1, "u8", "left", HEARD, name);
+      g.print(x + wn, L1, "u8", "left", MUTED, suffix);
     } else {
       const room = width - ws;
       const window = Math.max(1, Math.min(23, Math.floor((room * name.length) / wn)));
-      g.print(PAD, LINE1, "u8", "left", HEARD, cut(g, "u8", scroll(name, window, d.now, 250), room));
-      g.print(PAD + width - ws, LINE1, "u8", "left", MUTED, suffix);
+      g.print(PAD, L1, "u8", "left", HEARD, cut(g, "u8", scroll(name, window, d.now, 250), room));
+      g.print(PAD + width - ws, L1, "u8", "left", MUTED, suffix);
     }
     return;
   }
-  // Nothing heard yet: what the radio hears, in words (the signal figures,
-  // toggled on the keypad, are not sent)
-  const pe = n(inf.pe);
-  const slevel = n(st.sl);
-  if (sync) {
-    const level = tetraLevel(pe, d.now);
-    print2(g, LINE1, "u8", "No calls, ", MUTED, ["signal good", "signal fair", "signal poor"][level], [GOOD, FAIR, POOR][level]);
-  } else if (slevel >= 2) print2(g, LINE1, "u8", `Signal S${slevel}`, WARN, ", not TETRA", MUTED);
-  else g.print(0, LINE1, "u8", "center", MUTED, "No signal");
-}
-
-/** The held good / fair / poor of _ui_drawTetraLine1(): a level changes once the
- *  phase error is 3 points past its edge (15, 30 %) for 2 s */
-const held = { level: 0, want: 0, since: 0, drawn: -Infinity };
-function tetraLevel(pe: number, now: number) {
-  const edge = [15, 30];
-  let raw = held.level;
-  while (raw > 0 && pe + 3 <= edge[raw - 1]) raw--;
-  while (raw < 2 && pe >= edge[raw] + 3) raw++;
-  if (now - held.drawn > 1000) held.level = held.want = raw;
-  held.drawn = now;
-  if (raw === held.level) held.want = held.level;
-  else if (raw !== held.want) {
-    held.want = raw;
-    held.since = now;
-  } else if (now - held.since >= 2000) held.level = held.want;
-  return held.level;
+  // Nothing heard yet
+  g.print(PAD, L1, "u8", "left", MUTED, "No calls yet");
 }
 
 /* ---------- the screen ---------- */
@@ -1128,6 +1260,7 @@ export type ScreenData = {
   lastHeard: { name: string; at: number } | null;
 };
 
+
 const MODE_NAMES: Record<string, string> = { T: "TETRA", D: "DMR", N: "NXDN", P: "P25", M: "M17", S: "D-STAR", Y: "YSF" };
 
 /** _ui_drawMainTop(): the T mode's hold or filter, as the status bar's note */
@@ -1135,9 +1268,25 @@ function tetraNote(d: ScreenData, f: Frame) {
   if (d.inf.hold) {
     f.note = `Hold ${d.inf.holdn || d.inf.hold}`;
     f.noteActive = true;
-  } else if (d.inf.flt !== undefined) {
-    f.note = `TG ${d.inf.flt}`;
-    f.noteActive = d.inf.flti !== "0";
+  }
+}
+
+/** _ui_drawMainTop(): D, N and P mode's held talkgroup (inf hold) */
+function heldNote(d: ScreenData, f: Frame) {
+  if (d.inf.hold) {
+    f.note = `Hold ${d.inf.hold}`;
+    f.noteActive = true;
+  }
+}
+
+/** _ui_drawMainTop(): memory mode in a zone (st zn), when no other note */
+export function zoneNote(d: ScreenData, f: Frame) {
+  if (!f.note && d.st.zn && d.st.vm === "1") {
+    // "-": zones in the list, in none of them
+    const none = d.st.zn === "-";
+    f.note = none ? "No zone" : `Zone ${d.st.zn}`;
+    f.noteActive = false;
+    f.noteZone = !none;
   }
 }
 
@@ -1156,6 +1305,9 @@ function redLabel(d: ScreenData, f: Frame) {
 
 /** _ui_drawMainVFO() and _ui_drawMainMEM(): the body, then the status bar and footer over it */
 export function drawScreen(g: Gfx, d: ScreenData) {
+  bigNum = null;
+  hdr = false;
+  upShift = d.st.m === "T" || d.st.m === "M" ? 0 : 13;
   const alarm = d.st.m === "T" && d.st.sync === "1" && d.st.call === "1" && d.st.alarm === "1";
   const f = newFrame();
   g.clear(alarm ? ALARM_RED : BLACK);
@@ -1172,12 +1324,15 @@ export function drawScreen(g: Gfx, d: ScreenData) {
     }
     case "D":
       drawDmr(g, d, f);
+      heldNote(d, f);
       break;
     case "N":
       drawNxdn(g, d, f);
+      heldNote(d, f);
       break;
     case "P":
       drawP25(g, d, f);
+      heldNote(d, f);
       break;
     case "S":
     case "Y":
@@ -1190,6 +1345,7 @@ export function drawScreen(g: Gfx, d: ScreenData) {
       drawFm(g, d, f);
   }
   if (d.st.tx === "1") f.pill = 4;
+  else if (d.st.ntx === "1") f.pill = 5;
   statusBar(g, f, MODE_NAMES[d.st.m] ?? "FM", Math.min(100, n(d.inf.bat)), d.now, n(d.set?.bat ?? "0") & 3);
   footer(g, f.keysSet ? f.green : "Menu", f.keysSet ? f.red : redLabel(d, f));
   if (f.mic >= 0) {
