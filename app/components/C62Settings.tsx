@@ -30,7 +30,7 @@ const PERMIT = ["off", "beep", "double", "Motorola", "triple", "melody", "chime"
 const VOX_DELAYS = ["0.5 s", "1 s", "1.5 s", "2 s", "3 s"];
 /** The programmable keys' actions (enum p2Key in settings.h) */
 const keyActions: Option[] = [
-  "replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing", "torch", "tg hold (t mode)",
+  "replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing", "torch", "tg hold", "dual-watch a/b", "step size", "zones", "keep freq",
 ].map((n, i): Option => [i, n]);
 
 const vox = range(0, 10, (v) => (v === 0 ? "off" : String(v)));
@@ -50,6 +50,7 @@ const GROUPS: { title: string; items: Setting[] }[] = [
         options: [[0, "20% (default)"], [5, "5%"], ...range(1, 9, (v) => `${v * 10}%`).map(([v, l]): Option => [v * 10, l])],
       },
       { key: "bat", label: "battery", kind: "options", options: [[0, "icon and %"], [1, "icon"], [2, "%"], [3, "% in the icon"]] },
+      { key: "kpl", label: "keypad light", kind: "options", options: [[0, "auto (dims with the screen)"], [1, "full"], [2, "off"]] },
     ],
   },
   {
@@ -57,6 +58,7 @@ const GROUPS: { title: string; items: Setting[] }[] = [
     items: [
       { key: "call", label: "callsign", kind: "text", max: 9, upper: true },
       { key: "bmsg", label: "boot message", kind: "text", max: 16 },
+      { key: "kfq", label: "mode change (vfo)", kind: "options", options: [[0, "each mode's own frequency"], [1, "keep the frequency"]] },
       { key: "lowbat", label: "low battery warning", kind: "number", min: 0, max: 50, hint: "%, 0: off" },
       { key: "mon", label: "M17 mode", kind: "on" },
       { key: "ton", label: "TETRA mode", kind: "on" },
@@ -95,6 +97,7 @@ const GROUPS: { title: string; items: Setting[] }[] = [
   {
     title: "transmit",
     items: [
+      { key: "txoff", label: "transmit", kind: "options", options: [[0, "on"], [1, "off, every mode"]] },
       { key: "vox", label: "VOX", kind: "options", options: vox },
       { key: "voxd", label: "VOX delay", kind: "options", options: voxDelay },
       {
