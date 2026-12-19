@@ -30,6 +30,8 @@ export type Channel = {
   tx: number;
   mode: Mode;
   width: 12500 | 25000;
+  /** FM: AM receive (air band), receive only, no tones */
+  am?: boolean;
   /** "" none, CTCSS in tenths of Hz ("1035"), or DCS ("D023N", "D023I") */
   rxTone: string;
   txTone: string;
@@ -215,7 +217,8 @@ export function readList(text: string): ChannelList {
         name: s(0),
         rx: n(args[1], line),
         tx: n(args[2], line),
-        width: n(args[3], line) === 12500 ? 12500 : 25000,
+        width: (args[3] ?? "").trim().toUpperCase() === "AM" || n(args[3], line) !== 12500 ? 25000 : 12500,
+        am: (args[3] ?? "").trim().toUpperCase() === "AM" || undefined,
         rxTone: readTone(args[4], line),
         txTone: readTone(args[5], line),
       });
@@ -329,6 +332,7 @@ function writeFlags(f: Flags, known: Set<string>): string {
 function writeChannel(c: Channel): string {
   const name = quote(c.name);
   if (c.mode === "FM") {
+    if (c.am) return `FM_CHANNEL(${name}, ${c.rx}, 0, AM, 0, 0)`;
     if (!c.tx && c.width === 25000 && !c.rxTone && !c.txTone) return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_FM)`;
     return `FM_CHANNEL(${name}, ${c.rx}, ${c.tx}, ${c.width}, ${c.rxTone || 0}, ${c.txTone || 0})`;
   }
@@ -503,7 +507,8 @@ export function readImage(data: Uint8Array): ChannelList {
     const c: Channel = { ...newChannel(mode), name: str(u32(at + 8)), rx };
     if (mode === "FM") {
       c.tx = flags & RX_ONLY ? 0 : tx;
-      c.width = bw === BW_25 ? 25000 : 12500;
+      c.width = (bw & 1) === BW_25 ? 25000 : 12500;
+      if (bw & 2) c.am = true;
       c.rxTone = toneOf(u8(at + 15), !!(tf & RX_DCS), !!(tf & RX_DCS_INV));
       c.txTone = toneOf(u8(at + 16), !!(tf & TX_DCS), !!(tf & TX_DCS_INV));
     } else if (mode === "DMR" || mode === "NXDN" || mode === "P25" || mode === "DSTAR" || mode === "YSF") {

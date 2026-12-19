@@ -609,7 +609,7 @@ function detail(g: Gfx, y: number, d: ScreenData) {
   let t = "";
   if (st.m === "F") {
     const rx = n(st.f), tx = n(st.txf) || rx;
-    t = ro ? "RX only" : tx !== rx ? `TX ${mhz5(tx)}` : "Simplex";
+    t = st.am === "1" ? "" : ro ? "RX only" : tx !== rx ? `TX ${mhz5(tx)}` : "Simplex";
   } else if (st.m === "D") {
     const ts = n(set?.slot) || 1;
     t = ro ? `TS${ts}  RX only` : `TS${ts}  TG ${n(set?.dtxtg) || 1}  ID ${n(set?.dtxid) || 1}`;
@@ -651,7 +651,7 @@ function drawFm(g: Gfx, d: ScreenData, f: Frame) {
     return;
   }
   // Line 1: width, tones, shift, power
-  const p: [string, Color][] = [[st.bw === "125" ? "12.5k" : "25k", MUTED]];
+  const p: [string, Color][] = [[st.am === "1" ? "AM" : st.bw === "125" ? "12.5k" : "25k", MUTED]];
   const same = st.tt === st.rt;
   const tone = tte && rte && same ? `${st.tdcs === "1" ? "" : "TSQ "}${st.tt}` : tte && rte ? `T${st.tt} R${st.rt}` : tte ? `T ${st.tt}` : rte ? `R ${st.rt}` : "";
   if (tone) p.push([tone, DETAIL]);
@@ -661,7 +661,7 @@ function drawFm(g: Gfx, d: ScreenData, f: Frame) {
     const sign = shift < 0 ? "-" : "+";
     p.push([a >= 1e6 ? `${sign}${Math.floor(a / 1e6)}.${Math.floor((a % 1e6) / 1e5)}M` : `${sign}${Math.floor(a / 1000)}k`, YELLOW]);
   }
-  p.push([power(st), MUTED]);
+  p.push([st.am === "1" ? "RX only" : power(st), MUTED]);
   if (!(n(d.set?.dw) !== 0 && n(d.set?.dwf) !== 0 && !st.scan)) {
     header(g, d, f, "");
     pieces(g, line1Y(), "u6", p);
@@ -1204,11 +1204,29 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
   // below the cell, where the frequency was: the filter, unless that line
   // says something else
   if (call) g.print(PAD, SMALL_Y + bodyOff(), "u8", "left", filt ? [245, 181, 36] : MUTED, cut(g, "u8", filt || "All talkgroups", width));
-  // The detail line: the network, colour code, cell load, neighbours
-  if (sync && inf.dl !== undefined) {
-    const load = ["", "  low", "  med", "  high"][n(st.load ?? inf.load)] ?? "";
-    const nb = n(st.nb ?? inf.nb);
-    g.print(PAD, SMALL_Y + bodyOff() + 13, "u6", "left", MUTED, `${st.mcc ?? 0}-${st.mnc ?? 0}  CC ${inf.cc ?? 0}${load}${nb ? `  ${nb} nb` : ""}`);
+  // The detail line: the frequency (VFO, or always with Show freq) or the
+  // network, then colour code, load, neighbours as they fit; the frequency
+  // correction on the right, green while it measures
+  {
+    const y = SMALL_Y + bodyOff() + 13;
+    let room = width;
+    let afc = "";
+    if (st.afc !== undefined) afc = st.afc === "off" ? "AFC off" : `AFC ${n(st.afc) >= 0 ? "+" : ""}${n(st.afc)}`;
+    if (afc) room -= g.width("u6", afc) + 8;
+    const showFreq = st.vm !== "1" || st.tfa === "1";
+    let left = showFreq ? freq : "";
+    if (sync && inf.dl !== undefined) {
+      const load = ["", "low", "med", "high"][n(st.load ?? inf.load)] ?? "";
+      const nb = n(st.nb ?? inf.nb);
+      const seg = [...(showFreq ? [] : [`${st.mcc ?? 0}-${st.mnc ?? 0}`]), `CC ${inf.cc ?? 0}`, ...(load ? [load] : []), ...(nb ? [`${nb} nb`] : [])];
+      for (const s of seg) {
+        const t = left ? `${left}  ${s}` : s;
+        if (g.width("u6", t) > room) break;
+        left = t;
+      }
+    }
+    if (left) g.print(PAD, y, "u6", "left", MUTED, left);
+    if (afc) g.print(PAD, y, "u6", "right", st.afw === "1" ? [60, 255, 120] : MUTED, afc);
   }
   const L1 = LINE1 + 2 + (hdr ? 10 : 0);
 
@@ -1297,9 +1315,17 @@ function redLabel(d: ScreenData, f: Frame) {
     if (st.call === "1") return "Stop";
     const sds = !!inf.sdss && n(inf.sdsa) + d.infAge < 30000;
     const moved = inf.mv !== undefined && n(inf.mv) + d.infAge < 5000;
-    return sds || moved ? "Close" : "Search";
+    if (sds || moved) return "Close";
   }
-  if (f.pill === 2 && st.m !== "M") return "Stop";
+  if (f.pill === 2 && st.m !== "M" && st.m !== "T") return "Stop";
+  // red's own short action (enum p2Key); radios before 0.6.1 send none
+  if (st.rd === undefined) return st.m === "T" ? "Search" : st.vm === "1" ? "VFO" : "Memory";
+  const own: Record<string, string | null> = {
+    "0": "Replay", "1": "Monitor", "2": "Reverse", "3": st.m === "T" ? "Search" : "Scan",
+    "4": "D-Watch", "5": "Power", "6": "Lock", "7": "Scope", "8": null, "9": "Torch",
+    "10": "Hold", "11": "A/B", "12": "Step", "13": "Zones", "14": "Keep f",
+  };
+  if (st.rd in own) return own[st.rd];
   return st.vm === "1" ? "VFO" : "Memory";
 }
 
@@ -1346,7 +1372,7 @@ export function drawScreen(g: Gfx, d: ScreenData) {
   }
   if (d.st.tx === "1") f.pill = 4;
   else if (d.st.ntx === "1") f.pill = 5;
-  statusBar(g, f, MODE_NAMES[d.st.m] ?? "FM", Math.min(100, n(d.inf.bat)), d.now, n(d.set?.bat ?? "0") & 3);
+  statusBar(g, f, d.st.m === "F" && d.st.am === "1" ? "AM" : MODE_NAMES[d.st.m] ?? "FM", Math.min(100, n(d.inf.bat)), d.now, n(d.set?.bat ?? "0") & 3);
   footer(g, f.keysSet ? f.green : "Menu", f.keysSet ? f.red : redLabel(d, f));
   if (f.mic >= 0) {
     const w = 40, x = (SCREEN_W - w) >> 1;

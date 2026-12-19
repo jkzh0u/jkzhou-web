@@ -148,7 +148,8 @@ function summary(c: Channel, keyed: boolean): string {
       const d = (c.tx - c.rx) / 1e6;
       bits.push(`tx ${Math.abs(d) < 10 ? `${d > 0 ? "+" : "−"}${+Math.abs(d).toFixed(4)} MHz` : formatMhz(c.tx)}`);
     }
-    if (c.width === 12500) bits.push("narrow");
+    if (c.am) bits.push("am");
+    else if (c.width === 12500) bits.push("narrow");
     if (c.rxTone || c.txTone) bits.push(c.rxTone === c.txTone ? toneName(c.rxTone) : `${toneName(c.rxTone) || "–"}/${toneName(c.txTone) || "–"}`);
   } else if (DIGITAL_TX.includes(c.mode)) {
     bits.push(c.dmrTx ? "tx" : "rx only");
@@ -521,9 +522,18 @@ function ChannelPanel({
             ))}
           </div>
           <Field label="bandwidth">
-            <select value={c.width} onChange={(e) => set({ width: Number(e.target.value) as 12500 | 25000 })} className={SELECT}>
+            <select
+              value={c.am ? "am" : c.width}
+              onChange={(e) =>
+                e.target.value === "am"
+                  ? set({ am: true, width: 25000, tx: 0, rxTone: "", txTone: "" })
+                  : set({ am: undefined, width: Number(e.target.value) as 12500 | 25000 })
+              }
+              className={SELECT}
+            >
               <option value={25000}>wide, 25 kHz</option>
               <option value={12500}>narrow, 12.5 kHz</option>
+              <option value="am">am, receive only (air band)</option>
             </select>
           </Field>
           <div className="grid grid-cols-2 gap-3">

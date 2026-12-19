@@ -30,7 +30,7 @@ const PERMIT = ["off", "beep", "double", "Motorola", "triple", "melody", "chime"
 const VOX_DELAYS = ["0.5 s", "1 s", "1.5 s", "2 s", "3 s"];
 /** The programmable keys' actions (enum p2Key in settings.h) */
 const keyActions: Option[] = [
-  "replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing", "torch", "tg hold", "dual-watch a/b", "step size", "zones", "keep freq",
+  "replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing", "torch", "tg hold", "dual-watch a/b", "step size", "zones", "keep freq", "chan/vfo",
 ].map((n, i): Option => [i, n]);
 
 const vox = range(0, 10, (v) => (v === 0 ? "off" : String(v)));
@@ -91,6 +91,8 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "p1l", label: "p1 long", kind: "options", options: keyActions },
       { key: "p2", label: "p2 short", kind: "options", options: keyActions },
       { key: "p2l", label: "p2 long", kind: "options", options: keyActions },
+      { key: "rds", label: "red short", kind: "options", options: keyActions },
+      { key: "rdl", label: "red long", kind: "options", options: keyActions },
       { key: "alock", label: "auto lock", kind: "number", min: 0, max: 255, hint: "seconds, 0: off" },
     ],
   },
@@ -154,6 +156,7 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "tlast", label: "last call", kind: "on" },
       { key: "tsave", label: "save calls", kind: "options", options: [[0, "off"], [1, "all"], [2, "marked"], [3, "in the filter"]] },
       { key: "tafc", label: "frequency correction", kind: "on" },
+      { key: "tfrq", label: "show freq (off: in vfo only, on: always)", kind: "on" },
     ],
   },
   {

@@ -38,8 +38,8 @@ export const manual: ManualSection[] = [
             ["{green} top left", "open the menu. confirm."],
             ["{red} top right", "back or cancel. on the main screen, it does something different in each mode (see below)."],
             ["{up} {down} round key", "up and down: step the frequency, change channel or scroll."],
-            ["P1", "torch on or off, even with the screen asleep. Menu › Settings › Custom Keys gives P1 a short and a long press, each any action."],
-            ["P2", "replay the last transmission. press again for the one before. hold to stop. Menu › Settings › Custom Keys gives P2 a short and a long press, each any action."],
+            ["P1", "opens the zones list to pick one. hold: torch on or off, even with the screen asleep. Menu › Settings › Custom Keys gives P1 a short and a long press, each any action."],
+            ["P2", "replay the last transmission. press again for the one before. hold: talkgroup hold. Menu › Settings › Custom Keys gives P2 a short and a long press, each any action."],
             ["{side} below the PTT", "hold it and press a number for a shortcut."],
           ],
         },
@@ -71,10 +71,10 @@ export const manual: ManualSection[] = [
         table: {
           columns: ["page", "what's on it"],
           rows: [
-            ["General", "callsign, boot message (a line of your own under the splash), step (1 to 100 kHz, 7.5 kHz included), low battery warning (a percentage, 0 off), the modes on or off"],
+            ["General", "callsign, boot message (a line of your own under the splash), step (1 to 100 kHz, 7.5 kHz included), mode change (the VFO keeps its frequency when you change mode, or each mode goes back to its own), low battery warning (a percentage, 0 off), the modes on or off"],
             ["Display", "brightness, contrast, timers"],
             ["Sound", "speaker boost, boot sound (Motorola, Arpeggio, Data burst, Three beeps, Beep, Off), key beep, talk permit, roger beep, voice, phonetic"],
-            ["Custom Keys", "key map, P1 short and long, P2 short and long (replay, monitor, reverse, scan, dual-watch, power, key lock, spectrum, torch, TG hold, nothing; monitor and reverse last while held), macro latch, auto lock (seconds without a key, 0 off)"],
+            ["Custom Keys", "key map, P1 short and long, P2 short and long (replay, monitor, reverse, scan, dual-watch, power, key lock, spectrum, torch, TG hold, dual-watch a/b, step size, zones, keep freq, nothing; monitor and reverse last while held), macro latch, auto lock (seconds without a key, 0 off)"],
             ["Transmit", "offset, direction, talk permit, roger beep, VOX, VOX delay, TX timeout (30 s to 5 min: transmit stops with a beep, let go of PTT to key up again)"],
             ["Scan", "resume, modes, scan from / to / step, dual-watch, watch freq"],
             ["the modes", "TETRA, M17, FM, DMR, NXDN, P25"],

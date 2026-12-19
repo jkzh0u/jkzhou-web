@@ -568,7 +568,9 @@ function parse(text: string, nxdn: boolean): Parsed {
     } else if (name === "FM_CHANNEL") {
       const rx = freqOf(args[1], line);
       const tx = freqOf(args[2], line, true);
-      const width = Number(num(args[3], line));
+      // AM: receive only, the AM demodulator (bit 1 of the width)
+      const am = (args[3] ?? "").trim().toUpperCase() === "AM";
+      const width = am ? 25000 : Number(num(args[3], line));
       if (width !== 12500 && width !== 25000) throw new ListError(`line ${line}: width ${args[3]}: 12500 or 25000`);
       const [rxt, rxd, rxi] = tone(args[4], line);
       const [txt, txd, txi] = tone(args[5], line);
@@ -578,8 +580,8 @@ function parse(text: string, nxdn: boolean): Parsed {
         tx: tx || rx,
         name: str(args[0], line),
         mode: OPMODES.OPMODE_FM,
-        bw: width === 12500 ? BW_12_5 : BW_25,
-        flags: tx ? 0 : RX_ONLY,
+        bw: am ? BW_25 | 2 : width === 12500 ? BW_12_5 : BW_25,
+        flags: tx && !am ? 0 : RX_ONLY,
         rxt,
         txt,
         tflags,
