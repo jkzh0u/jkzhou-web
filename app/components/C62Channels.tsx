@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Copy, GripVertical, KeyRound, Plus, Search, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN } from "./C62Ui";
@@ -173,6 +173,8 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
   const [only, setOnly] = useState<Mode | null>(null);
   const [inZone, setInZone] = useState<string | null>(null);
   const [ticked, setTicked] = useState<Set<number>>(new Set());
+  // The last channel ticked: shift-click ticks (or unticks) the run from it
+  const anchor = useRef<number | null>(null);
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
   const [addMode, setAddMode] = useState<Mode>(list.channels.at(-1)?.mode ?? "FM");
 
@@ -192,6 +194,24 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
   const shown = channels
     .map((c, i) => i)
     .filter((i) => (!only || channels[i].mode === only) && (inZone === null || (channels[i].zone ?? "") === inZone) && (!q || channels[i].name.toLowerCase().includes(q) || formatMhz(channels[i].rx).includes(q)));
+
+  /** Tick (or untick) every channel shown from the anchor to i */
+  const tickRange = (i: number, on: boolean) => {
+    const a = anchor.current === null ? -1 : shown.indexOf(anchor.current);
+    const b = shown.indexOf(i);
+    const t = new Set(ticked);
+    if (a < 0 || b < 0) {
+      if (on) t.add(i);
+      else t.delete(i);
+    } else {
+      for (let k = Math.min(a, b); k <= Math.max(a, b); k++) {
+        if (on) t.add(shown[k]);
+        else t.delete(shown[k]);
+      }
+    }
+    anchor.current = i;
+    setTicked(t);
+  };
 
   const add = (c: Channel) => {
     setChannels([...channels, c]);
@@ -358,7 +378,11 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
                     setDrag(null);
                   }}
                   onDragEnd={() => setDrag(null)}
-                  onClick={() => {
+                  onClick={(e) => {
+                    if (e.shiftKey && anchor.current !== null) {
+                      tickRange(i, !ticked.has(i));
+                      return;
+                    }
                     setPicked(i);
                     if (window.innerWidth < 1024)
                       requestAnimationFrame(() => document.getElementById("c62-channel-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -374,13 +398,19 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
                     type="checkbox"
                     className="cursor-pointer accent-foreground"
                     checked={ticked.has(i)}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => {
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (e.shiftKey && anchor.current !== null) {
+                        tickRange(i, !ticked.has(i));
+                        return;
+                      }
                       const t = new Set(ticked);
-                      if (e.target.checked) t.add(i);
-                      else t.delete(i);
+                      if (t.has(i)) t.delete(i);
+                      else t.add(i);
+                      anchor.current = i;
                       setTicked(t);
                     }}
+                    onChange={() => {}}
                     aria-label={`pick ${ch.name || "channel"}`}
                   />
                   <span className="w-8 shrink-0 font-mono text-xs text-muted-foreground">

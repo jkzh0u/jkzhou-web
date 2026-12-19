@@ -76,7 +76,13 @@ export type NxdnName = DmrName & { tf?: string };
 /** A privacy key (KEY): DMR Basic Privacy (key ID 0, key 1 to 255) or the
  *  NXDN scrambler (key 1 to 32767); channel "" for every channel, a name, or
  *  a name ending in * for every channel whose name starts so */
-export type PrivacyKey = { mode: "DMR" | "NXDN"; keyId: number; key: number; channel: string };
+export type PrivacyKey = {
+  mode: "DMR" | "NXDN" | "TETRA";
+  alg?: "TEA1" | "TEA2" | "TEA3";
+  keyId: number;
+  key: number | string;
+  channel: string;
+};
 /** A P25 talkgroup (P25_TG): its name, and how a trunked system follows it */
 export type P25Talkgroup = { id: number; name: string; priority: number; skip: boolean; enc: boolean; tf?: string };
 
@@ -311,8 +317,15 @@ export function readList(text: string): ChannelList {
             .join(" | ") || undefined,
       });
     } else if (name === "KEY") {
-      const mode = args[0].trim() === "DMR" ? "DMR" : "NXDN";
-      list.keys.push({ mode, keyId: n(args[2], line), key: n(args[3], line), channel: args.length === 5 ? s(4) : "" });
+      const proto = args[0].trim();
+      const channel = args.length === 5 ? s(4) : "";
+      if (proto === "TETRA") {
+        const alg = args[1].trim() as PrivacyKey["alg"];
+        list.keys.push({ mode: "TETRA", alg, keyId: n(args[2], line), key: args[3].trim(), channel });
+      } else {
+        const mode = proto === "DMR" ? "DMR" : "NXDN";
+        list.keys.push({ mode, keyId: n(args[2], line), key: n(args[3], line), channel });
+      }
     }
   }
   list.channels.push = pushChannel;
@@ -397,11 +410,11 @@ export function writeList(list: ChannelList): string {
   );
   section("TETRA location areas", list.areas.map((a) => `TETRA_LA(${a.la}, ${quote(a.name)})`));
   section(
-    "Privacy keys: DMR Basic Privacy (BP) and the NXDN scrambler; a channel name, or none for every channel",
-    list.keys.map(
-      (k) =>
-        `KEY(${k.mode}, ${k.mode === "DMR" ? "BP" : "SCRAMBLER"}, ${k.keyId}, ${k.key}${k.channel ? `, ${quote(k.channel)}` : ""})`,
-    ),
+    "Privacy keys: DMR Basic Privacy (BP), the NXDN scrambler and TETRA TEA; a channel name, or none for every channel",
+    list.keys.map((k) => {
+      const scheme = k.mode === "DMR" ? "BP" : k.mode === "NXDN" ? "SCRAMBLER" : (k.alg ?? "TEA1");
+      return `KEY(${k.mode}, ${scheme}, ${k.keyId}, ${k.key}${k.channel ? `, ${quote(k.channel)}` : ""})`;
+    }),
   );
   return out.join("\n") + "\n";
 }
@@ -615,19 +628,30 @@ export function readImage(data: Uint8Array): ChannelList {
 
   if (!tgfSize) return list;
   const keysAt = align4(tgfAt + tgfSize);
-  const keysSize = whole(keysAt, "KEYS", 16, 8, 12);
+  // KEYS v2 (0.7.0): 40-byte records, a key of up to 32 bytes; v1 (0.6.0 and
+  // before): 12-byte, a 5-byte key
+  const keysVer = u16(keysAt + 4);
+  const keysRec = keysVer === 2 ? 40 : keysVer === 1 ? 12 : 0;
+  const keysSize = keysRec ? whole(keysAt, "KEYS", 16, 8, 12) : 0;
   const seen = new Set<string>();
+  const TEA = { 4: "TEA1", 5: "TEA2", 6: "TEA3" } as const;
   for (let i = 0; keysSize && i < u16(keysAt + 6); i++) {
-    const r = keysAt + 16 + 12 * i;
+    const r = keysAt + 16 + keysRec * i;
     const ch = u16(r);
-    const mode = u8(r + 2) === 0 ? "DMR" : "NXDN";
+    const proto = u8(r + 2);
     const alg = u8(r + 3);
-    const key = alg === 2 ? u8(r + 6) : u16(r + 6);
+    const mode = proto === 0 ? "DMR" : proto === 1 ? "NXDN" : "TETRA";
     const channel = ch === 0xffff ? "" : (list.channels[ch]?.name ?? "");
     const k = `${mode},${u8(r + 4)},${channel}`;
     if (seen.has(k)) continue;
     seen.add(k);
-    list.keys.push({ mode, keyId: u8(r + 4), key, channel });
+    if (mode === "TETRA") {
+      const hex = Array.from({ length: 10 }, (_, j) => u8(r + 6 + j).toString(16).padStart(2, "0")).join("");
+      list.keys.push({ mode, alg: TEA[alg as 4 | 5 | 6], keyId: u8(r + 4), key: hex, channel });
+    } else {
+      const key = alg === 2 ? u8(r + 6) : u16(r + 6);
+      list.keys.push({ mode, keyId: u8(r + 4), key, channel });
+    }
   }
   if (!keysSize) return list;
   const zoneAt = align4(keysAt + keysSize);

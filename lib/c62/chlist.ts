@@ -89,7 +89,7 @@ const TGF_VERSION = 1;
 const TGF_HEADER_SIZE = 16;
 const DMR_KEY_ID = 1;
 // Privacy keys (KEY), after the talkgroup filters (core/chlist.h)
-const KEYS_VERSION = 1;
+const KEYS_VERSION = 2;
 const KEYS_HEADER_SIZE = 16;
 /** Zones: an extension after the privacy keys (core/chlist.h) */
 const ZONE_VERSION = 1;
@@ -97,11 +97,14 @@ const ZONE_HEADER_SIZE = 16;
 const MAX_ZONES = 64;
 const KEY_EVERY = 0xffff;
 /** enum keyringProto and enum keyringAlg (core/keyring.h) */
-const KEY_PROTOS: Record<string, number> = { DMR: 0, NXDN: 1 };
-const KEY_PROTO_MODES: Record<string, number> = { DMR: 2, NXDN: 5 };
+const KEY_PROTOS: Record<string, number> = { DMR: 0, NXDN: 1, TETRA: 3 };
+const KEY_PROTO_MODES: Record<string, number> = { DMR: 2, NXDN: 5, TETRA: 4 };
 const KEY_ALGS: Record<string, { code: number; proto: string }> = {
   SCRAMBLER: { code: 1, proto: "NXDN" },
   BP: { code: 2, proto: "DMR" },
+  TEA1: { code: 4, proto: "TETRA" },
+  TEA2: { code: 5, proto: "TETRA" },
+  TEA3: { code: 6, proto: "TETRA" },
 };
 /** Largest image the C62's channel partition holds */
 export const MAX_IMAGE_SIZE = 0x10000;
@@ -358,7 +361,7 @@ type Parsed = {
   tgf: Map<number, number>;
   /** KEY entries: channel index or KEY_EVERY, protocol, algorithm, key ID,
    *  5 key bytes */
-  pkeys: { channel: number; proto: number; alg: number; keyId: number; key: Uint8Array }[];
+  pkeys: { channel: number; proto: number; alg: number; keyId: number; keyLen: number; key: Uint8Array }[];
   /** ZONE entries: name and channel indexes, in the order first named */
   zones: { name: Uint8Array; channels: number[] }[];
   skippedNxdn: number;
@@ -712,22 +715,33 @@ function privacyKeys(
       );
     const proto = args[0].trim();
     const alg = args[1].trim();
-    if (!(proto in KEY_PROTOS)) throw new ListError(`line ${line}: KEY protocol '${proto}': DMR or NXDN`);
-    if (!(alg in KEY_ALGS)) throw new ListError(`line ${line}: KEY algorithm '${alg}': SCRAMBLER or BP`);
+    if (!(proto in KEY_PROTOS)) throw new ListError(`line ${line}: KEY protocol '${proto}': DMR, NXDN or TETRA`);
+    if (!(alg in KEY_ALGS)) throw new ListError(`line ${line}: KEY algorithm '${alg}': SCRAMBLER, BP or TEA1/TEA2/TEA3`);
     const { code, proto: algProto } = KEY_ALGS[alg];
     if (algProto !== proto) throw new ListError(`line ${line}: ${alg} is ${algProto}'s, not ${proto}'s`);
     const keyId = Number(num(args[2], line));
-    const value = Number(num(args[3], line));
-    const key = new Uint8Array(5);
+    const key = new Uint8Array(32);
+    let keyLen: number;
     if (alg === "SCRAMBLER") {
+      const value = Number(num(args[3], line));
       if (!(keyId >= 0 && keyId <= 255)) throw new ListError(`line ${line}: key ID ${args[2]}: 0 to 255`);
       if (!(value >= 1 && value <= 32767)) throw new ListError(`line ${line}: scrambler key ${args[3]}: 1 to 32767`);
       key[0] = value & 0xff;
       key[1] = value >>> 8;
-    } else {
+      keyLen = 2;
+    } else if (alg === "BP") {
+      const value = Number(num(args[3], line));
       if (keyId !== 0) throw new ListError(`line ${line}: Basic Privacy sends no key ID: use 0`);
       if (!(value >= 1 && value <= 255)) throw new ListError(`line ${line}: Basic Privacy key ${args[3]}: 1 to 255`);
       key[0] = value;
+      keyLen = 1;
+    } else {
+      if (!(keyId >= 0 && keyId <= 255)) throw new ListError(`line ${line}: key ID ${args[2]}: 0 to 255`);
+      const h = args[3].trim();
+      if (!/^[0-9a-fA-F]{20}$/.test(h))
+        throw new ListError(`line ${line}: TETRA TEA key ${args[3]}: exactly 20 hex digits (80 bits)`);
+      for (let j = 0; j < 10; j++) key[j] = parseInt(h.slice(j * 2, j * 2 + 2), 16);
+      keyLen = 10;
     }
     // Released firmware has no NXDN mode: its keys go with its channels
     if (proto === "NXDN" && !nxdn) continue;
@@ -757,7 +771,7 @@ function privacyKeys(
       }
       seen.add(k);
       if (pattern && !prefix) named.add(k);
-      out.push({ channel: t, proto: KEY_PROTOS[proto], alg: code, keyId, key });
+      out.push({ channel: t, proto: KEY_PROTOS[proto], alg: code, keyId, keyLen, key });
     }
   }
   return out;
@@ -924,8 +938,9 @@ function buildKeys(p: Parsed, force = false): Uint8Array {
     body.u8(k.proto);
     body.u8(k.alg);
     body.u8(k.keyId);
-    body.u8(0);
+    body.u8(k.keyLen);
     body.bytes(k.key);
+    body.u8(0);
     body.u8(0);
   }
   const b = body.done();

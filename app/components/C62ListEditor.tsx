@@ -314,9 +314,14 @@ export function listProblems(list: ChannelList): string[] {
   const keyed = new Set<string>();
   list.keys.forEach((k, i) => {
     const what = `key ${i + 1}`;
-    if (k.mode === "DMR" ? !(k.key >= 1 && k.key <= 255) : !(k.key >= 1 && k.key <= 32767))
-      p.push(`${what}: ${k.mode === "DMR" ? "a Basic Privacy key is 1 to 255" : "a scrambler key is 1 to 32767"}`);
-    if (k.mode === "NXDN" && !(k.keyId >= 0 && k.keyId <= 255)) p.push(`${what}: the key ID is 0 to 255`);
+    if (k.mode === "TETRA") {
+      if (!/^[0-9a-fA-F]{20}$/.test(String(k.key))) p.push(`${what}: a TETRA TEA key is 20 hex digits`);
+    } else {
+      const kn = Number(k.key);
+      if (k.mode === "DMR" ? !(kn >= 1 && kn <= 255) : !(kn >= 1 && kn <= 32767))
+        p.push(`${what}: ${k.mode === "DMR" ? "a Basic Privacy key is 1 to 255" : "a scrambler key is 1 to 32767"}`);
+      if (k.mode === "NXDN" && !(k.keyId >= 0 && k.keyId <= 255)) p.push(`${what}: the key ID is 0 to 255`);
+    }
     if (k.channel) {
       const prefix = k.channel.endsWith("*");
       const stem = prefix ? k.channel.slice(0, -1) : k.channel;
@@ -540,15 +545,18 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
 
       <Section title="keys" count={list.keys.length} open={list.keys.length > 0}>
         <p className="mb-3 max-w-3xl text-sm text-muted-foreground">
-          keys for scrambled calls: DMR basic privacy (a key index, 1 to 255) and the NXDN scrambler (1 to 32767, for the
-          key ID the calls send). leave the channel empty for every channel and the vfo, name one, or end a name with * for
-          every channel starting so, like a whole trunked system (GO*). a channel named exactly wins over a *. these hide
-          speech from casual listeners; use keys you&apos;re entitled to.
+          keys for scrambled calls: DMR basic privacy (a key index, 1 to 255), the NXDN scrambler (1 to 32767, for the key
+          ID the calls send) and TETRA TEA (20 hex digits, 80 bits). leave the channel empty for every channel and the vfo,
+          name one, or end a name with * for every channel starting so, like a whole trunked system (GO*). a channel named
+          exactly wins over a *. TETRA TEA works from 0.7.0, straight from the list. these
+          hide speech from casual listeners; use keys you&apos;re entitled to.
         </p>
         <datalist id="c62-key-channels">
-          {[...new Set(list.channels.filter((c) => c.mode === "DMR" || c.mode === "NXDN").map((c) => c.name))].map((n) => (
-            <option key={n} value={n} />
-          ))}
+          {[...new Set(list.channels.filter((c) => c.mode === "DMR" || c.mode === "NXDN" || c.mode === "TETRA").map((c) => c.name))].map(
+            (n) => (
+              <option key={n} value={n} />
+            ),
+          )}
         </datalist>
         <table className="w-full min-w-[36rem] max-w-3xl border-collapse">
           <thead>
@@ -568,30 +576,55 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
                   <td className={TD}>
                     <select
                       value={k.mode}
-                      onChange={(e) => setKey({ mode: e.target.value as PrivacyKey["mode"], keyId: e.target.value === "DMR" ? 0 : k.keyId })}
+                      onChange={(e) => {
+                        const mode = e.target.value as PrivacyKey["mode"];
+                        setKey({
+                          mode,
+                          keyId: 0,
+                          alg: mode === "TETRA" ? "TEA1" : undefined,
+                          key: mode === "TETRA" ? "" : 0,
+                        });
+                      }}
                       className={SELECT}
                     >
                       <option value="DMR">DMR basic privacy</option>
                       <option value="NXDN">NXDN scrambler</option>
+                      <option value="TETRA">TETRA TEA</option>
                     </select>
                   </td>
                   <td className={TD}>
-                    {k.mode === "DMR" ? (
+                    {k.mode === "NXDN" ? (
+                      <ParsedInput value={k.keyId} format={String} parse={integer(255)} onChange={(keyId) => setKey({ keyId })} placeholder="1" />
+                    ) : k.mode === "TETRA" ? (
+                      <select value={k.alg ?? "TEA1"} onChange={(e) => setKey({ alg: e.target.value as PrivacyKey["alg"] })} className={SELECT}>
+                        <option value="TEA1">TEA1</option>
+                        <option value="TEA2">TEA2</option>
+                        <option value="TEA3">TEA3</option>
+                      </select>
+                    ) : (
                       <span className="inline-block pt-1.5 text-xs text-muted-foreground" title="basic privacy sends no key ID">
                         none
                       </span>
-                    ) : (
-                      <ParsedInput value={k.keyId} format={String} parse={integer(255)} onChange={(keyId) => setKey({ keyId })} placeholder="1" />
                     )}
                   </td>
                   <td className={TD}>
-                    <ParsedInput
-                      value={k.key}
-                      format={plain}
-                      parse={integer(k.mode === "DMR" ? 255 : 32767)}
-                      onChange={(key) => setKey({ key })}
-                      placeholder={k.mode === "DMR" ? "7" : "1234"}
-                    />
+                    {k.mode === "TETRA" ? (
+                      <input
+                        value={String(k.key)}
+                        onChange={(e) => setKey({ key: e.target.value.trim() })}
+                        placeholder="00112233445566778899"
+                        className={INPUT}
+                        spellCheck={false}
+                      />
+                    ) : (
+                      <ParsedInput
+                        value={k.key as number}
+                        format={plain}
+                        parse={integer(k.mode === "DMR" ? 255 : 32767)}
+                        onChange={(key) => setKey({ key })}
+                        placeholder={k.mode === "DMR" ? "7" : "1234"}
+                      />
+                    )}
                   </td>
                   <td className={TD}>
                     <input

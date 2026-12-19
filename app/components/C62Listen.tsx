@@ -2272,7 +2272,7 @@ export default function C62Listen() {
                       </ul>
                     )}
                   </Card>
-                  <Card title="field test">
+                  <Card title="tetra test">
                     <Facts
                       rows={[
                         row("signal", rssi !== null ? `${rssi} dBm` : "--"),
