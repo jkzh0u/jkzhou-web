@@ -420,6 +420,8 @@ type Card = {
   name?: string;
   src: string | null;
   place: string | null;
+  /** A small line under who talks (DMR: Tier II) */
+  info?: string;
   plain?: boolean;
 };
 
@@ -434,19 +436,20 @@ function cardSpeaker(g: Gfx, x: number, y: number, c: Color) {
 const CARD_TOWER = ["#.......#", "#.#...#.#", "#.#.#.#.#", ".#..#..#.", "....#....", "...#.#...", "...###...", "..#...#..", "..#...#.."];
 
 /** _ui_freqTailLine(): from x (0: centred), a frequency's last 2 digits a size smaller */
-function freqTail(g: Gfx, x: number, y: number, f: FontKey, c: Color, text: string) {
+function freqTail(g: Gfx, x: number, y: number, f: FontKey, c: Color, text: string): number {
   const tail: FontKey = f === "u8" ? "u6" : f === "u6" ? "tomThumb" : f;
   const len = text.length;
   const isFreq = len >= 9 && text[len - 6] === "." && /^\d{5}$/.test(text.slice(len - 5));
+  if (x === 0) x = PAD;
   if (!isFreq) {
-    g.print(x === 0 ? PAD : x, y, f, "left", c, text);
-    return;
+    g.print(x, y, f, "left", c, text);
+    return x + g.width(f, text);
   }
   const head = text.slice(0, len - 2);
   const wh = g.width(f, head);
-  if (x === 0) x = PAD;
   g.print(x, y, f, "left", c, head);
   g.print(x + wh + 1, y, tail, "left", c, text.slice(len - 2));
+  return x + wh + 1 + g.width(tail, text.slice(len - 2));
 }
 
 /** _ui_drawCallCard(): a call read from the left, where it is heard at the bottom */
@@ -473,7 +476,8 @@ function callCard(g: Gfx, c: Card) {
   // the number tells nothing more
   const dst = c.name || c.dst;
   let big: FontKey = "u8";
-  for (const f of BIG_FONTS) {
+  // A name starts a size down: it is words, not a number to read at once
+  for (const f of c.name ? BIG_FONTS.slice(1) : BIG_FONTS) {
     big = f;
     if (g.width(f, dst) <= width) break;
   }
@@ -484,10 +488,14 @@ function callCard(g: Gfx, c: Card) {
   const fx = left + g.width("u6", "from ");
   if (c.src !== null) g.print(fx, y, "u8", "left", WHITE, cut(g, "u8", c.src, width - (fx - left)));
   else g.print(fx, y, "u8", "left", muted, "unknown");
+  if (c.info) {
+    y += g.height("u8") + 1;
+    g.print(left, y, "u6", "left", muted, cut(g, "u6", c.info, width));
+  }
   if (c.place !== null) {
     g.rect(left, FOOTER_Y - 15, width, 1, c.plain ? WHITE : [46, 46, 51]);
     const place = cut(g, "u6", c.place, width - 12);
-    const tx = Math.max(0, Math.floor((SCREEN_W - g.width("u6", place) - 12) / 2));
+    const tx = left;
     const ty = FOOTER_Y - 3;
     const mast = c.plain ? WHITE : KEY_GREEN;
     CARD_TOWER.forEach((row, r) => [...row].forEach((ch, col) => ch === "#" && g.px(tx + col, ty - 8 + r, mast)));
@@ -599,7 +607,14 @@ function stepText(st: Fields) {
 
 /** _ui_mdIdleSmall(): under the name its frequency, under the VFO the step */
 function idleSmall(g: Gfx, y: number, d: ScreenData) {
-  smallLine(g, y, MUTED, d.st.vm === "1" ? mhz5(n(d.st.f)) : stepText(d.st));
+  const line = d.st.vm === "1" ? mhz5(n(d.st.f)) : stepText(d.st);
+  smallLine(g, y, MUTED, line);
+  // In memory mode a DMR channel's colour code goes beside the frequency
+  if (d.st.vm === "1" && d.st.m === "D") {
+    const cc = n(d.set?.dtxcc);
+    const x = PAD + g.width("u8", line.slice(0, line.length - 2)) + 1 + g.width("u6", line.slice(-2)) + 5;
+    g.print(x, y, "u6", "left", MUTED, `CC${cc ? (cc - 1) & 15 : 1}`);
+  }
 }
 
 /** _ui_mdDetail(): what the channel sends and how, under the frequency */
@@ -611,8 +626,8 @@ function detail(g: Gfx, y: number, d: ScreenData) {
     const rx = n(st.f), tx = n(st.txf) || rx;
     t = st.am === "1" ? "" : ro ? "RX only" : tx !== rx ? `TX ${mhz5(tx)}` : "Simplex";
   } else if (st.m === "D") {
-    const ts = n(set?.slot) || 1;
-    t = ro ? `TS${ts}  RX only` : `TS${ts}  TG ${n(set?.dtxtg) || 1}  ID ${n(set?.dtxid) || 1}`;
+    const ts = n(set?.dtxts) ? 2 : 1;
+    t = ro ? "RX only" : `TX TS${ts}  TG ${n(set?.dtxtg) || 1}  ID ${n(set?.dtxid) || 1}`;
   } else if (st.m === "N") {
     const ran = n(set?.ntxran);
     t = ro ? "RX only" : `RAN ${ran ? ran - 1 : 1}  TG ${n(set?.ntxtg) || 1}  ID ${n(set?.ntxid) || 1}`;
@@ -830,7 +845,7 @@ function heardLine(g: Gfx, d: ScreenData, mode: string, extra: [string, Color][]
     if (total <= SCREEN_W - 2 * PAD) break;
     if (step === 0) p.forEach((piece) => (piece[0] = piece[0].replace(" ago", "")));
     else if (step === 1 && p.length > 1 && mode) p.shift();
-    else if (step === 2 && p.length > 1 && /^(CC|RAN)/.test(p[p.length - 1][0])) p.pop();
+    else if (step === 2 && p.length > 1 && /^(CC|Tier|RAN)/.test(p[p.length - 1][0])) p.pop();
   }
   pieces(g, line1Y(), "u6", p);
 }
@@ -868,6 +883,7 @@ function drawDigitalCall(g: Gfx, d: ScreenData, f: Frame, place: string) {
     // the talker alias the radio sent, else the list name, else the id
     src: st.src ? st.ta || st.srcn || `ID ${st.src}` : null,
     place,
+    info: st.bs !== "1" ? "Tier I  direct" : st.t3 === "1" ? "Tier III  trunked" : "Tier II  repeater",
   };
   cardState(c, st.enc === "1" ? "Encrypted" : null, st.call === "1", n(st.ca) + d.stAge);
   callCard(g, c);
@@ -898,24 +914,21 @@ function drawDmr(g: Gfx, d: ScreenData, f: Frame) {
     meter(f, "PWR", 0, "MIC", 0, true);
     return;
   }
-  // The filters: on the status bar during a call, else in the header
-  const slots = n(d.set?.slot), cc = n(d.set?.cc);
-  const filt = [slots ? `TS${slots}` : "", cc ? `CC${cc - 1}` : ""].filter(Boolean).join(" ");
-  if (filt && st.shw === "1") {
-    f.note = filt;
-    f.noteActive = true;
-  }
-
   if (st.shw === "1") {
     const slot = st.slot === "1" ? "TS1" : st.slot === "2" ? "TS2" : "Simplex";
     drawDigitalCall(g, d, f, `${slot}  CC ${st.ccc ?? st.cc ?? ""}${st.late === "1" ? "  late" : ""}`);
     digitalMeter(f, st);
     return;
   }
+  // the receive filters, in the header: "RX TS1", "RX TS1 CC3", "CC3"
+  const slots = n(d.set?.slot), cc = n(d.set?.cc);
+  const filt = [slots ? `RX TS${slots}` : "", cc ? `CC${cc - 1}` : ""].filter(Boolean).join(" ");
   const locked = st.lock === "1";
   const extra: [string, Color][] = [];
   if (!d.lastHeard) extra.push([locked ? (st.bs === "1" ? "Repeater idle" : "Simplex") : "No calls yet", MUTED]);
   if (locked && st.cc !== undefined) extra.push([`CC ${st.cc}`, PLACE]);
+  // Tier I direct, II a conventional repeater, III trunked
+  if (locked) extra.push([st.bs !== "1" ? "Tier I" : st.t3 === "1" ? "Tier III" : "Tier II", MUTED]);
   header(g, d, f, filt);
   heardLine(g, d, "", extra);
   const hz = n(st.f);
@@ -1170,10 +1183,16 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
   const filt = d.inf.flt && d.inf.flti !== "0" ? `TG ${d.inf.flt}` : "";
   header(g, d, f, "");
   if (!sync || searching) bigNum = null;
-  if (!sync) {
+  if (searching && inf.hunt !== undefined) {
+    // hunting for a cell on frequencies nothing is known about
+    tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, "hunting", WARN);
+    call = false;
+    g.print(PAD, SMALL_Y + bodyOff(), "u8", "left", WARN, `${inf.hunta === "1" ? "all bands" : "nearby"} ${inf.hunt}%`);
+  } else if (!sync) {
     tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, searching ? "scanning" : "searching", searching ? WARN : MUTED);
     const text = st.ch ? fit(g, "u8", width, "", st.ch, "") : `${channel}${freq}`;
-    if (searching) {
+    // a frequency of no channel: the detail line has it, the filter stays
+    if (searching && st.ch) {
       call = false;
       freqTail(g, 0, SMALL_Y + bodyOff(), "u8", MUTED, text);
     }
@@ -1225,7 +1244,11 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
         left = t;
       }
     }
-    if (left) g.print(PAD, y, "u6", "left", MUTED, left);
+    // the frequency's last 2 digits small, as in the other modes
+    if (left && showFreq) {
+      const x = freqTail(g, PAD, y, "u6", MUTED, freq);
+      if (left.length > freq.length) g.print(x, y, "u6", "left", MUTED, left.slice(freq.length));
+    } else if (left) g.print(PAD, y, "u6", "left", MUTED, left);
     if (afc) g.print(PAD, y, "u6", "right", st.afw === "1" ? [60, 255, 120] : MUTED, afc);
   }
   const L1 = LINE1 + 2 + (hdr ? 10 : 0);
@@ -1323,7 +1346,7 @@ function redLabel(d: ScreenData, f: Frame) {
   const own: Record<string, string | null> = {
     "0": "Replay", "1": "Monitor", "2": "Reverse", "3": st.m === "T" ? "Search" : "Scan",
     "4": "D-Watch", "5": "Power", "6": "Lock", "7": "Scope", "8": null, "9": "Torch",
-    "10": "Hold", "11": "A/B", "12": "Step", "13": "Zones", "14": "Keep f",
+    "10": "Hold", "11": "A/B", "12": "Step", "13": "Zones", "14": "Keep f", "16": "Finder",
   };
   if (st.rd in own) return own[st.rd];
   return st.vm === "1" ? "VFO" : "Memory";

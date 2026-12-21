@@ -213,7 +213,8 @@ const TabContext = createContext<string>("channels");
 function Section({ title, children }: { title: string; count: number; open: boolean; children: ReactNode }) {
   if (useContext(TabContext) !== title) return null;
   return (
-    <section aria-label={title} className="overflow-x-auto pb-1">
+    // The channels tab floats its panel: a scroll box would hold it in place
+    <section aria-label={title} className={cn("pb-1", title === "channels" ? "overflow-x-clip" : "overflow-x-auto")}>
       {children}
     </section>
   );
@@ -230,7 +231,8 @@ function TabBar({
   onPick: (id: string) => void;
 }) {
   return (
-    <div role="tablist" aria-label="parts of the list" className="-mx-1 flex gap-1 overflow-x-auto border-b">
+    <div className="border-b">
+    <div role="tablist" aria-label="parts of the list" className="-mx-1 flex gap-1 overflow-x-auto overflow-y-hidden">
       {tabs.map((t) => (
         <button
           key={t.id}
@@ -239,7 +241,7 @@ function TabBar({
           aria-selected={t.id === active}
           onClick={() => onPick(t.id)}
           className={cn(
-            "-mb-px flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap transition-colors",
+            "flex shrink-0 cursor-pointer items-center gap-2 border-b-2 px-3 py-2.5 text-sm whitespace-nowrap transition-colors",
             t.id === active
               ? "border-sky-400 font-medium text-foreground"
               : "border-transparent text-muted-foreground hover:text-foreground",
@@ -257,6 +259,7 @@ function TabBar({
           </span>
         </button>
       ))}
+    </div>
     </div>
   );
 }
@@ -314,7 +317,13 @@ export function listProblems(list: ChannelList): string[] {
   const keyed = new Set<string>();
   list.keys.forEach((k, i) => {
     const what = `key ${i + 1}`;
-    if (k.mode === "TETRA") {
+    if (k.alg === "AES256") {
+      if (!/^[0-9a-fA-F]{64}$/.test(String(k.key))) p.push(`${what}: an AES-256 key is 64 hex digits`);
+      if (!(k.keyId >= 0 && k.keyId <= 255)) p.push(`${what}: the key ID is 0 to 255`);
+    } else if (k.alg === "HBP") {
+      if (!/^([0-9a-fA-F]{10}|[0-9a-fA-F]{32}|[0-9a-fA-F]{64})$/.test(String(k.key)))
+        p.push(`${what}: a Hytera Basic Privacy key is 10, 32 or 64 hex digits`);
+    } else if (k.mode === "TETRA") {
       if (!/^[0-9a-fA-F]{20}$/.test(String(k.key))) p.push(`${what}: a TETRA TEA key is 20 hex digits`);
     } else {
       const kn = Number(k.key);
@@ -328,8 +337,8 @@ export function listProblems(list: ChannelList): string[] {
       if (!list.channels.some((c) => c.mode === k.mode && (prefix ? c.name.startsWith(stem) : c.name === stem)))
         p.push(`${what}: no ${k.mode} channel named ${k.channel}`);
     }
-    const id = `${k.mode},${k.mode === "DMR" ? 0 : k.keyId},${k.channel}`;
-    if (keyed.has(id)) p.push(`${what}: a second ${k.mode} key${k.mode === "NXDN" ? ` ID ${k.keyId}` : ""} for ${k.channel || "every channel"}`);
+    const id = `${k.mode},${k.mode === "DMR" && k.alg !== "AES256" ? 0 : k.keyId},${k.channel}`;
+    if (keyed.has(id)) p.push(`${what}: a second ${k.mode} key${k.mode === "NXDN" || k.alg === "AES256" ? ` ID ${k.keyId}` : ""} for ${k.channel || "every channel"}`);
     keyed.add(id);
   });
   return p;
@@ -546,13 +555,14 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
       <Section title="keys" count={list.keys.length} open={list.keys.length > 0}>
         <p className="mb-3 max-w-3xl text-sm text-muted-foreground">
           keys for scrambled calls: DMR basic privacy (a key index, 1 to 255), the NXDN scrambler (1 to 32767, for the key
-          ID the calls send) and TETRA TEA (20 hex digits, 80 bits). leave the channel empty for every channel and the vfo,
-          name one, or end a name with * for every channel starting so, like a whole trunked system (GO*). a channel named
-          exactly wins over a *. TETRA TEA works from 0.7.0, straight from the list. these
-          hide speech from casual listeners; use keys you&apos;re entitled to.
+          ID the calls send) and TETRA TEA (20 hex digits, 80 bits). DMR and P25 AES-256 (64 hex digits) encrypt your own
+          transmissions for a radio holding the same key and key ID; the radio does not decode AES it receives. leave the
+          channel empty for every channel and the vfo, name one, or end a name with * for every channel starting so, like a
+          whole trunked system (GO*). a channel named exactly wins over a *. TETRA TEA and AES-256 work from 0.7.0, straight
+          from the list. use keys you&apos;re entitled to, on your own systems.
         </p>
         <datalist id="c62-key-channels">
-          {[...new Set(list.channels.filter((c) => c.mode === "DMR" || c.mode === "NXDN" || c.mode === "TETRA").map((c) => c.name))].map(
+          {[...new Set(list.channels.filter((c) => c.mode === "DMR" || c.mode === "NXDN" || c.mode === "P25" || c.mode === "TETRA").map((c) => c.name))].map(
             (n) => (
               <option key={n} value={n} />
             ),
@@ -575,25 +585,28 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
                 <tr key={i} className="border-t border-border">
                   <td className={TD}>
                     <select
-                      value={k.mode}
+                      value={k.alg === "AES256" ? (k.mode === "P25" ? "P25-AES" : "DMR-AES") : k.alg === "HBP" ? "DMR-HBP" : k.mode}
                       onChange={(e) => {
-                        const mode = e.target.value as PrivacyKey["mode"];
-                        setKey({
-                          mode,
-                          keyId: 0,
-                          alg: mode === "TETRA" ? "TEA1" : undefined,
-                          key: mode === "TETRA" ? "" : 0,
-                        });
+                        const v = e.target.value;
+                        if (v === "DMR-HBP") setKey({ mode: "DMR", alg: "HBP", keyId: 0, key: "" });
+                        else if (v === "DMR-AES") setKey({ mode: "DMR", alg: "AES256", keyId: 1, key: "" });
+                        else if (v === "P25-AES") setKey({ mode: "P25", alg: "AES256", keyId: 1, key: "" });
+                        else if (v === "TETRA") setKey({ mode: "TETRA", alg: "TEA1", keyId: 0, key: "" });
+                        else if (v === "NXDN") setKey({ mode: "NXDN", alg: undefined, keyId: 1, key: 0 });
+                        else setKey({ mode: "DMR", alg: undefined, keyId: 0, key: 0 });
                       }}
                       className={SELECT}
                     >
                       <option value="DMR">DMR basic privacy</option>
+                      <option value="DMR-HBP">DMR Hytera basic privacy</option>
                       <option value="NXDN">NXDN scrambler</option>
                       <option value="TETRA">TETRA TEA</option>
+                      <option value="DMR-AES">DMR AES-256 (TX)</option>
+                      <option value="P25-AES">P25 AES-256 (TX)</option>
                     </select>
                   </td>
                   <td className={TD}>
-                    {k.mode === "NXDN" ? (
+                    {k.mode === "NXDN" || k.alg === "AES256" ? (
                       <ParsedInput value={k.keyId} format={String} parse={integer(255)} onChange={(keyId) => setKey({ keyId })} placeholder="1" />
                     ) : k.mode === "TETRA" ? (
                       <select value={k.alg ?? "TEA1"} onChange={(e) => setKey({ alg: e.target.value as PrivacyKey["alg"] })} className={SELECT}>
@@ -608,11 +621,11 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
                     )}
                   </td>
                   <td className={TD}>
-                    {k.mode === "TETRA" ? (
+                    {k.mode === "TETRA" || k.alg === "AES256" || k.alg === "HBP" ? (
                       <input
                         value={String(k.key)}
                         onChange={(e) => setKey({ key: e.target.value.trim() })}
-                        placeholder="00112233445566778899"
+                        placeholder={k.alg === "AES256" ? "64 hex digits" : k.alg === "HBP" ? "10, 32 or 64 hex digits" : "00112233445566778899"}
                         className={INPUT}
                         spellCheck={false}
                       />

@@ -166,6 +166,7 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "cc", label: "RX colour code", kind: "options", options: [[0, "any"], ...range(1, 16, (v) => String(v - 1))] },
       { key: "dsave", label: "save calls", kind: "on" },
       { key: "dtxcc", label: "TX colour code", kind: "options", options: [[0, "1 (built in)"], ...range(1, 16, (v) => String(v - 1))] },
+      { key: "dtxts", label: "TX timeslot", kind: "options", options: [[0, "TS1"], [1, "TS2"]] },
       { key: "dtxtg", label: "talkgroup", kind: "number", min: 0, max: 16777215, hint: "0: the built-in one" },
       { key: "dtxid", label: "radio ID", kind: "number", min: 0, max: 16777215, hint: "0: the built-in one" },
     ],

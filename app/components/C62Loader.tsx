@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { buildChannelList, checkImage, ListError, type BuildResult } from "@/lib/c62/chlist";
 import { BurnError, CskBurner, explainSerialError, webSerial } from "@/lib/c62/cskburn";
-import { emptyList, pullImage, readImage, readList, writeList, type ChannelList } from "@/lib/c62/chlistModel";
+import { emptyList, pullBest, readImage, readList, writeList, type ChannelList } from "@/lib/c62/chlistModel";
 import C62ListEditor, { listProblems } from "./C62ListEditor";
 import { BTN, BTN_MAIN, BTN_PRIMARY, Badge, Card, INPUT, Segmented, Toggle } from "./C62Ui";
 import { Button } from "@/app/components/ui/button";
 import { Progress } from "@/app/components/ui/progress";
 import { Separator } from "@/app/components/ui/separator";
-import { Download, FilePlus2, FolderOpen, HardDriveDownload, HardDriveUpload, Radio, Zap } from "lucide-react";
+import { ChevronDown, Download, FilePlus2, FolderOpen, HardDriveDownload, HardDriveUpload, Radio, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   CHANNELS_ADDR,
+  EDIT_ADDR,
   DSP_ADDR,
   FIRMWARE_ADDR,
   FirmwareError,
@@ -64,6 +65,16 @@ function minutes(ms: number): string {
   return m < 1 ? "less than a minute" : m === 1 ? "about a minute" : `about ${m} minutes`;
 }
 
+/** A labelled run of buttons: the toolbar's groups */
+function ToolGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </div>
+  );
+}
+
 /** Which page of the flasher: the firmware, or the channel list */
 export type LoaderPart = "firmware" | "channels";
 
@@ -90,8 +101,6 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
   const [hadComments, setHadComments] = useState(false);
   const [nxdn, setNxdn] = useState(true);
   const [ready, setReady] = useState<Ready | null>(null);
-  /** Write the list along (on once there is one) */
-  const [listOn, setListOn] = useState(true);
   const [error, setError] = useState("");
 
   const [step, setStep] = useState<Step>("idle");
@@ -100,6 +109,8 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
   const [job, setJob] = useState<Job | null>(null);
   const [eta, setEta] = useState("");
   const [backup, setBackup] = useState<{ url: string; name: string } | null>(null);
+  /** The channels page keeps its console folded to one line until asked */
+  const [consoleOpen, setConsoleOpen] = useState(false);
   /** Writing waits for this: a backup is the only way back for a radio */
   const [backedUp, setBackedUp] = useState(false);
 
@@ -295,10 +306,10 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
   // Each page writes its own part: the firmware, or the channel list
   const withFirmware = fwPage && fwSource !== "none";
   const fwReady = !withFirmware || firmware !== null;
-  const listGoes = !fwPage && ready !== null && listOn;
+  const listGoes = !fwPage && ready !== null;
   const nothing = !withFirmware && !listGoes;
   // A channel list alone can always be written again: only a firmware waits for the backup
-  const canWrite = !busy && !fwLoading && fwReady && !nothing && (!listOn || !error) && (!withFirmware || backedUp);
+  const canWrite = !busy && !fwLoading && fwReady && !nothing && !error && (!withFirmware || backedUp);
 
   /** Find the radio, start the burner, then do the job; the port is closed after */
   const run = async (which: Job, work: (burner: CskBurner, say: Say) => Promise<void>) => {
@@ -388,14 +399,17 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
     run("pull", async (burner, say) => {
       setStep("reading");
       say("reading the radio's channel list...");
-      let data: Uint8Array;
+      let got;
       let list: ChannelList;
       try {
-        data = await pullImage((a, n) => burner.readFlash(a, n), CHANNELS_ADDR, (d, t) => setProgress(d / t));
-        list = readImage(data);
+        got = await pullBest((a, n) => burner.readFlash(a, n), CHANNELS_ADDR, EDIT_ADDR, (d, t) => setProgress(d / t));
+        list = readImage(got.image);
       } catch (e) {
         throw e instanceof ListError ? new BurnError(e.message) : e;
       }
+      if (got.edited) say(`this is the list edited on the radio (edit ${got.seq}).`);
+      else if (got.ignored)
+        say("an edited copy on the radio was made from an older flashed list, so the radio ignores it too: this is the flashed list.");
       takeList(list, `c62-channels-${new Date().toISOString().slice(0, 10)}`);
       const names = list.dmrNames.length + list.nxdnNames.length + list.p25Talkgroups.length + list.talkgroups.length;
       say(
@@ -457,7 +471,35 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
   }
 
   const percent = Math.round((step === "done" ? 1 : busy ? progress : 0) * 100);
-  const writeLabel = busy && job === "write" ? "writing..." : fwPage ? "write the firmware" : "write the channel list";
+  const statusBadges = (
+    <span className="flex items-center gap-2">
+      {eta && <span className="text-xs text-muted-foreground">{eta}</span>}
+      {step === "done" && <Badge tone="green">done</Badge>}
+      {step === "failed" && <Badge tone="red">failed</Badge>}
+      {busy && <Badge tone="amber">{percent}%</Badge>}
+    </span>
+  );
+  const consoleBox = (height: string) => (
+    <div className={cn("overflow-y-auto rounded-md border bg-muted/30 p-3 font-mono text-xs leading-relaxed text-muted-foreground", height)}>
+      {log.length === 0 && <p>ready.</p>}
+      {log.map((line, i) => (
+        <p key={i} className={step === "failed" && i === log.length - 1 ? "text-destructive" : ""}>
+          {line}
+        </p>
+      ))}
+      <div ref={consoleEnd} />
+    </div>
+  );
+  const credits = (
+    <>
+      uses the CSK6 burner from LISTENAI&apos;s{" "}
+      <a href="https://github.com/LISTENAI/cskburn" className="underline underline-offset-2 hover:text-foreground">
+        cskburn
+      </a>{" "}
+      (Apache-2.0). your files stay in your browser.
+    </>
+  );
+  const writeLabel = busy && job === "write" ? "writing..." : fwPage ? "write the firmware" : "write to radio";
 
   return (
     <div
@@ -514,8 +556,8 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
         )}
 
         {!fwPage && (
-        <Card>
-          <div className="-mx-5 -mt-1 mb-4 space-y-3 border-b px-5 pb-4">
+        <Card className="overflow-visible">
+          <div className="-mx-5 -mt-1 mb-4 space-y-4 border-b px-5 pb-4">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <div>
                 <h2 className="text-lg font-medium text-foreground">channel list</h2>
@@ -531,22 +573,26 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
                 onChange={(v) => (v === "table" ? showTable() : setView("text"))}
               />
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+              <ToolGroup label="radio">
                 <Button className={cn(BTN_PRIMARY, "gap-2")} disabled={busy} onClick={pull}>
                   <Radio className="size-4" />
                   {busy && job === "pull" ? "reading..." : "pull from radio"}
                 </Button>
-                <Button className={cn(BTN_PRIMARY, "gap-2")} disabled={!canWrite} onClick={write}>
+                <Button
+                  className={cn(BTN_PRIMARY, "gap-2")}
+                  disabled={!canWrite}
+                  onClick={write}
+                  title={nothing ? "make or open a channel list first" : error ? "the list has a problem: see below" : undefined}
+                >
                   <Zap className="size-4" />
-                  {busy && job === "write" ? "writing..." : "write to radio"}
+                  {writeLabel}
                 </Button>
-              </div>
-              <span className="hidden h-6 w-px bg-border sm:block" />
-              <div className="flex flex-wrap gap-2">
+              </ToolGroup>
+              <ToolGroup label="start from">
                 <label className={cn(BTN, "h-9")}>
                   <FolderOpen className="size-3.5" />
-                  open
+                  open a file
                   <input type="file" accept=".h,.txt,.bin" className="sr-only" onChange={(e) => pickList(e.target.files?.[0])} />
                 </label>
                 <button type="button" onClick={() => loadExample("example.h")} className={cn(BTN, "h-9")}>
@@ -557,11 +603,11 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
                   <FilePlus2 className="size-3.5" />
                   TTC
                 </button>
-              </div>
-              <div className="flex flex-wrap gap-2 lg:ml-auto">
+              </ToolGroup>
+              <ToolGroup label="keep a copy">
                 <button type="button" disabled={!text} onClick={() => download(text, `${listName}.h`)} className={cn(BTN, "h-9")}>
                   <Download className="size-3.5" />
-                  .h
+                  save .h
                 </button>
                 <button
                   type="button"
@@ -570,15 +616,24 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
                   className={cn(BTN, "h-9")}
                 >
                   <Download className="size-3.5" />
-                  .bin
+                  save .bin
                 </button>
-                {(text || ready || error) && (
-                  <button type="button" onClick={clearList} className={cn(BTN, "h-9 text-muted-foreground")}>
-                    start over
-                  </button>
-                )}
-              </div>
+              </ToolGroup>
+              {(text || ready || error) && (
+                <button type="button" onClick={clearList} className={cn(BTN, "h-9 text-muted-foreground lg:ml-auto")}>
+                  start over
+                </button>
+              )}
             </div>
+            <p className="rounded-md bg-muted/40 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+              <span className="font-medium text-foreground">burn mode first:</span> cable in, radio off, hold the lower side
+              key, turn it on (the screen stays dark), then pull or write. only the channel list changes; settings and
+              calibration stay. windows may need the{" "}
+              <Link href="/projects/c62/flashing#port" className="underline underline-offset-2 hover:text-foreground">
+                driver
+              </Link>
+              .
+            </p>
             {stats.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 {stats.map((t) => (
@@ -638,7 +693,7 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
               {ready.warning && <p className="text-muted-foreground">{ready.warning}</p>}
             </div>
           )}
-          <div className="mt-4 border-t pt-3">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t pt-3">
             <Toggle
               checked={nxdn}
               onChange={(v) => {
@@ -649,187 +704,164 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
             >
               keep NXDN and P25 channels, names and keys (turn off for firmware before 0.4.0)
             </Toggle>
+            <p className="text-xs text-muted-foreground">{credits}</p>
           </div>
         </Card>
         )}
       </div>
 
-      <Card
-        step={fwPage ? 3 : undefined}
-        title={fwPage ? "write it" : "your radio"}
-        className={fwPage ? "self-start lg:sticky lg:top-0" : undefined}
-      >
-        <div className={fwPage ? "space-y-5" : "grid gap-6 md:grid-cols-2 xl:grid-cols-[1.2fr_1fr_1fr_1.4fr]"}>
-          {!fwPage && (
-          <section className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">burn mode</p>
-            <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
-              <li>cable in, radio off.</li>
-              <li>hold the lower side key, turn it on (screen stays dark).</li>
-              <li>pull or write, pick the port.</li>
-            </ol>
-            <p className="text-xs text-muted-foreground">
-              only the channel list changes. windows may need the{" "}
-              <Link href="/projects/c62/flashing#port" className="underline underline-offset-2 hover:text-foreground">
-                driver
-              </Link>
-              .
-            </p>
-          </section>
-          )}
-          {fwPage && (
-          <section className="space-y-3">
-            <p className="text-xs font-medium text-muted-foreground">firmware</p>
-            <div className="space-y-1.5" role="radiogroup" aria-label="firmware">
-              {(
-                [
+      {fwPage ? (
+        <Card step={3} title="write it" className="self-start lg:sticky lg:top-0">
+          <div className="space-y-5">
+            <section className="space-y-3">
+              <p className="text-xs font-medium text-muted-foreground">firmware</p>
+              <div className="space-y-1.5" role="radiogroup" aria-label="firmware">
+                {(
                   [
-                    "release",
-                    release ? `the latest release, ${release.name}` : "the latest release (looking it up...)",
-                    !release,
-                  ],
-                  ["file", "one you built (zephyr.bin)", false],
-                ] as [FirmwareSource, string, boolean][]
-              ).map(([value, label, off]) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={fwSource === value}
-                  disabled={off || busy}
-                  onClick={() => chooseFirmware(value)}
-                  className={cn(
-                    "flex w-full cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50",
-                    fwSource === value ? "border-ring bg-muted text-foreground" : "border-input text-muted-foreground hover:bg-muted/50",
-                  )}
-                >
-                  <span
+                    [
+                      "release",
+                      release ? `the latest release, ${release.name}` : "the latest release (looking it up...)",
+                      !release,
+                    ],
+                    ["file", "one you built (zephyr.bin)", false],
+                  ] as [FirmwareSource, string, boolean][]
+                ).map(([value, label, off]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={fwSource === value}
+                    disabled={off || busy}
+                    onClick={() => chooseFirmware(value)}
                     className={cn(
-                      "flex size-4 shrink-0 items-center justify-center rounded-full border",
-                      fwSource === value ? "border-primary" : "border-input",
+                      "flex w-full cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                      fwSource === value ? "border-ring bg-muted text-foreground" : "border-input text-muted-foreground hover:bg-muted/50",
                     )}
                   >
-                    {fwSource === value && <span className="size-2 rounded-full bg-primary" />}
-                  </span>
-                  {label}
-                </button>
-              ))}
-            </div>
-            {fwSource === "file" && (
-              <label className={BTN}>
-                <FolderOpen className="size-3.5" />
-                open zephyr.bin
-                <input type="file" accept=".bin" className="sr-only" onChange={(e) => pickFirmware(e.target.files?.[0])} />
-              </label>
-            )}
-            {withFirmware && (
-              <Toggle checked={writeDsp} disabled={busy} onChange={setWriteDsp} className="text-muted-foreground">
-                also the DSP firmware (first time, or when a release says)
-              </Toggle>
-            )}
-            {fwLoading && <p className="text-muted-foreground">fetching the release...</p>}
-            {fwError && <p className="font-mono text-xs text-destructive">{fwError}</p>}
-            {firmware && <p className="text-foreground">{firmware.summary}</p>}
-          </section>
-          )}
+                    <span
+                      className={cn(
+                        "flex size-4 shrink-0 items-center justify-center rounded-full border",
+                        fwSource === value ? "border-primary" : "border-input",
+                      )}
+                    >
+                      {fwSource === value && <span className="size-2 rounded-full bg-primary" />}
+                    </span>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {fwSource === "file" && (
+                <label className={BTN}>
+                  <FolderOpen className="size-3.5" />
+                  open zephyr.bin
+                  <input type="file" accept=".bin" className="sr-only" onChange={(e) => pickFirmware(e.target.files?.[0])} />
+                </label>
+              )}
+              {withFirmware && (
+                <Toggle checked={writeDsp} disabled={busy} onChange={setWriteDsp} className="text-muted-foreground">
+                  also the DSP firmware (first time, or when a release says)
+                </Toggle>
+              )}
+              {fwLoading && <p className="text-muted-foreground">fetching the release...</p>}
+              {fwError && <p className="font-mono text-xs text-destructive">{fwError}</p>}
+              {firmware && <p className="text-foreground">{firmware.summary}</p>}
+            </section>
 
-          {!fwPage && (
-          <section className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">channel list</p>
-            {error && listOn ? (
-              <p className="text-destructive">has a problem: see the list above.</p>
-            ) : ready ? (
-              <Toggle checked={listOn} disabled={busy} onChange={setListOn}>
-                write it: <span className="text-muted-foreground">{ready.summary}</span>
-              </Toggle>
-            ) : (
-              <p className="text-muted-foreground">pull, open or make a list first.</p>
-            )}
-          </section>
-          )}
+            <Separator />
 
-          {fwPage && <Separator />}
-
-          <section className="space-y-3">
-            {withFirmware && (
-              <Toggle
-                checked={backedUp}
-                disabled={busy}
-                onChange={setBackedUp}
-                className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200"
-              >
-                I&apos;ve backed up this radio.
-              </Toggle>
-            )}
-            {fwPage && (
+            <section className="space-y-3">
+              {withFirmware && (
+                <Toggle
+                  checked={backedUp}
+                  disabled={busy}
+                  onChange={setBackedUp}
+                  className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200"
+                >
+                  I&apos;ve backed up this radio.
+                </Toggle>
+              )}
               <Button className={cn(BTN_PRIMARY, "w-full")} disabled={!canWrite} onClick={write}>
                 <Zap className="size-4" />
                 {writeLabel}
               </Button>
-            )}
-            {job === "write" && step === "failed" && log.length > 0 && (
-              <p className="text-destructive">{log[log.length - 1]}</p>
-            )}
-            {nothing ? (
-              <p className="text-muted-foreground">{fwPage ? "pick a firmware." : "make or open a channel list."}</p>
-            ) : (
-              withFirmware && !backedUp && <p className="text-muted-foreground">tick the backup box first.</p>
-            )}
-            <p className="leading-relaxed text-muted-foreground">
-              {withFirmware
-                ? "about a minute, two with the DSP. keep this page open; if it stops, write it again from burn mode."
-                : "a few seconds."}{" "}
-              settings and calibration stay.
-            </p>
-          </section>
-
-          {fwPage && <Separator />}
-
-          <section>
-            <div className="flex items-center justify-between">
-              <p className="text-xs font-medium text-muted-foreground">console</p>
-              <span className="flex items-center gap-2">
-                {eta && <span className="text-xs text-muted-foreground">{eta}</span>}
-                {step === "done" && <Badge tone="green">done</Badge>}
-                {step === "failed" && <Badge tone="red">failed</Badge>}
-                {busy && <Badge tone="amber">{percent}%</Badge>}
-              </span>
-            </div>
-            <Progress value={percent} className="mt-2 h-1.5" />
-            <div
-              className={cn(
-                "mt-3 overflow-y-auto rounded-md border bg-muted/30 p-3 font-mono text-xs leading-relaxed text-muted-foreground",
-                fwPage ? "h-56 lg:h-72" : "h-40",
+              {job === "write" && step === "failed" && log.length > 0 && (
+                <p className="text-destructive">{log[log.length - 1]}</p>
               )}
-            >
-              {log.length === 0 && <p>ready.</p>}
-              {log.map((line, i) => (
-                <p key={i} className={step === "failed" && i === log.length - 1 ? "text-destructive" : ""}>
-                  {line}
+              {nothing ? (
+                <p className="text-muted-foreground">pick a firmware.</p>
+              ) : (
+                withFirmware && !backedUp && <p className="text-muted-foreground">tick the backup box first.</p>
+              )}
+              <p className="leading-relaxed text-muted-foreground">
+                {withFirmware
+                  ? "about a minute, two with the DSP. keep this page open; if it stops, write it again from burn mode."
+                  : "a few seconds."}{" "}
+                settings and calibration stay.
+              </p>
+            </section>
+
+            <Separator />
+
+            <section>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-medium text-muted-foreground">console</p>
+                {statusBadges}
+              </div>
+              <Progress value={percent} className="mt-2 h-1.5" />
+              <div className="mt-3">{consoleBox("h-56 lg:h-72")}</div>
+              {job === "write" && step === "done" && (
+                <p className="mt-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-300">
+                  done. restart the radio.
                 </p>
-              ))}
-              <div ref={consoleEnd} />
+              )}
+              {job === "backup" && step === "done" && backup && (
+                <p className="mt-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-300">
+                  saved {backup.name}.
+                </p>
+              )}
+              <p className="mt-4 text-xs leading-relaxed text-muted-foreground">{credits}</p>
+            </section>
+          </div>
+        </Card>
+      ) : (
+        /* the channels page keeps its progress and console docked at the bottom of the screen */
+        <div className="sticky bottom-3 z-20">
+          <div className="rounded-lg border bg-card px-4 py-2.5 shadow-lg">
+            <div className="flex items-center gap-3">
+              <p className="text-xs font-medium text-muted-foreground">console</p>
+              <Progress value={percent} className="h-1.5 min-w-16 flex-1" />
+              {statusBadges}
+              <button
+                type="button"
+                className={cn(BTN, "h-7 px-2 text-xs")}
+                aria-expanded={consoleOpen || step === "failed"}
+                onClick={() => {
+                  setConsoleOpen((o) => !o);
+                  requestAnimationFrame(() => {
+                    const box = consoleEnd.current?.parentElement;
+                    if (box) box.scrollTop = box.scrollHeight;
+                  });
+                }}
+              >
+                {consoleOpen || step === "failed" ? "hide log" : "show log"}
+                <ChevronDown className={cn("size-3.5 transition-transform", (consoleOpen || step === "failed") && "rotate-180")} />
+              </button>
             </div>
-            {job === "write" && step === "done" && (
-              <p className="mt-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-300">
-                done. restart the radio.
+            {consoleOpen || step === "failed" ? (
+              <div className="mt-2.5">{consoleBox("h-40")}</div>
+            ) : (
+              <p
+                className={cn(
+                  "mt-1.5 truncate font-mono text-xs",
+                  step === "done" && job === "write" ? "text-emerald-300" : "text-muted-foreground",
+                )}
+              >
+                {step === "done" && job === "write" ? "done. restart the radio." : log.length ? log[log.length - 1] : "ready."}
               </p>
             )}
-            {job === "backup" && step === "done" && backup && (
-              <p className="mt-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-300">
-                saved {backup.name}.
-              </p>
-            )}
-            <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-              uses the CSK6 burner from LISTENAI&apos;s{" "}
-              <a href="https://github.com/LISTENAI/cskburn" className="underline underline-offset-2 hover:text-foreground">
-                cskburn
-              </a>{" "}
-              (Apache-2.0). your files stay in your browser.
-            </p>
-          </section>
+          </div>
         </div>
-      </Card>
+      )}
     </div>
   );
 }

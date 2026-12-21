@@ -5,6 +5,8 @@
 export const FIRMWARE_ADDR = 0x000000;
 export const DSP_ADDR = 0x100000;
 export const CHANNELS_ADDR = 0x2c0000;
+/** Two banks of 64 kB where the list edited on the radio is kept (read only here) */
+export const EDIT_ADDR = 0x380000;
 /** The firmware and the DSP firmware each have a 1 MB partition */
 export const PARTITION_SIZE = 0x100000;
 

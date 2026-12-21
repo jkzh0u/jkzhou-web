@@ -160,6 +160,7 @@ function summary(c: Channel, keyed: boolean): string {
       if (c.dmrTx && c.p25Tg) bits.push(`TG ${c.p25Tg}`);
     }
     if (c.mode === "DMR" && c.dmrCc !== undefined) bits.push(`CC${c.dmrCc}`);
+    if (c.mode === "DMR" && c.dmrTs !== undefined) bits.push(`TS${c.dmrTs}`);
     if (c.mode === "DMR" && c.key) bits.push("EP");
   }
   if (keyed) bits.push("key");
@@ -257,7 +258,8 @@ export default function C62Channels({ list, onChange }: { list: ChannelList; onC
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="search name or MHz" className={cn(INPUT, "pl-7")} />
         </div>
         {used.length > 1 && (
-          <div className="flex flex-wrap gap-1">
+          <div className="flex flex-wrap items-center gap-1 text-sm">
+            <span className="mr-1 text-muted-foreground">modes</span>
             <button type="button" onClick={() => setOnly(null)} className={cn(CHIP, !only ? "border-foreground/60 text-foreground" : "border-input text-muted-foreground")}>
               all
             </button>
@@ -486,11 +488,12 @@ function ChannelPanel({
   const fmShift = (mhz: number) => set({ tx: c.rx ? c.rx + Math.round(mhz * 1e6) : 0 });
 
   return (
-    <div className="space-y-4 rounded-md border p-4">
-      <div className="flex items-center gap-2">
+    <div className="rounded-md border bg-card lg:max-h-[calc(100vh-11rem)] lg:overflow-y-auto lg:overscroll-contain">
+      <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-card px-4 py-2.5">
         <span className="font-mono text-xs text-muted-foreground">{number}</span>
         <ModeBadge mode={c.mode} />
-        <div className="ml-auto flex gap-1">
+        <span className={cn("min-w-0 flex-1 truncate text-sm", !c.name && "text-muted-foreground italic")}>{c.name || "no name"}</span>
+        <div className="flex shrink-0 gap-1">
           <button type="button" className={cn(BTN, "px-2")} onClick={duplicate} title="duplicate">
             <Copy className="size-3.5" />
           </button>
@@ -503,6 +506,8 @@ function ChannelPanel({
         </div>
       </div>
 
+      <div className="space-y-5 p-4">
+      <PanelGroup title="channel">
       <Field label="name" hint={long ? `the radio shows the first 12 characters (${c.name.length})` : undefined}>
         <input value={c.name} onChange={(e) => set({ name: e.target.value.replace(/[^\x20-\x7e]/g, "") })} placeholder="name" className={INPUT} />
       </Field>
@@ -517,6 +522,9 @@ function ChannelPanel({
         />
       </Field>
 
+      </PanelGroup>
+
+      <PanelGroup title="tuning">
       <div className="grid grid-cols-2 gap-3">
         <Field label="mode">
           <select value={c.mode} onChange={(e) => setMode(e.target.value as Mode)} className={SELECT}>
@@ -537,7 +545,7 @@ function ChannelPanel({
           <Field label="transmit MHz" hint={c.tx ? undefined : "empty: receive only"}>
             <NumberField value={c.tx} format={formatMhz} parse={parseMhz} onChange={(tx) => set({ tx })} placeholder="receive only" />
           </Field>
-          <div className="-mt-2 flex flex-wrap gap-1">
+          <div className="-mt-1.5 flex flex-wrap gap-1">
             {[
               ["simplex", () => set({ tx: c.rx })],
               ["+0.6", () => fmShift(0.6)],
@@ -574,7 +582,7 @@ function ChannelPanel({
               <ToneField value={c.txTone} onChange={(txTone) => set({ txTone })} />
             </Field>
           </div>
-          <p className="-mt-2 text-xs text-muted-foreground/70">CTCSS in Hz (103.5) or DCS (D023N, D023I).</p>
+          <p className="-mt-1.5 text-xs text-muted-foreground/70">CTCSS in Hz (103.5) or DCS (D023N, D023I).</p>
         </>
       )}
 
@@ -642,19 +650,49 @@ function ChannelPanel({
         </Field>
       )}
 
-      {c.mode === "DMR" && (
-        <Field label="enhanced privacy key (hex)" error={errs.key} hint="encrypts and decrypts this channel's calls (RC4); empty: none">
-          <input
-            value={c.key}
-            onChange={(e) => set({ key: e.target.value.replace(/[^0-9a-fA-F]/g, "").slice(0, 10) })}
-            placeholder="none"
-            className={cn(INPUT, "font-mono", errs.key && "border-destructive")}
-          />
+      {c.mode === "DMR" && c.dmrTx && (
+        <Field label="tx timeslot" hint="sent on this channel; settings: Settings › DMR's. Only radios in dual capacity direct mode tell the slots apart">
+          <select
+            value={c.dmrTs ?? ""}
+            onChange={(e) => set({ dmrTs: e.target.value === "" ? undefined : Number(e.target.value) })}
+            className={SELECT}
+          >
+            <option value="">settings</option>
+            <option value={1}>TS1</option>
+            <option value={2}>TS2</option>
+          </select>
         </Field>
       )}
 
-      {(c.mode === "DMR" || c.mode === "NXDN") && <KeysBox c={c} keys={list.keys} setKeys={setKeys} />}
+      </PanelGroup>
+
+      {(c.mode === "DMR" || c.mode === "NXDN") && (
+        <PanelGroup title="privacy">
+          {c.mode === "DMR" && (
+            <Field label="enhanced privacy key (hex)" error={errs.key} hint="encrypts and decrypts this channel's calls (RC4); empty: none">
+              <input
+                value={c.key}
+                onChange={(e) => set({ key: e.target.value.replace(/[^0-9a-fA-F]/g, "").slice(0, 10) })}
+                placeholder="none"
+                className={cn(INPUT, "font-mono", errs.key && "border-destructive")}
+              />
+            </Field>
+          )}
+          <KeysBox c={c} keys={list.keys} setKeys={setKeys} />
+        </PanelGroup>
+      )}
+      </div>
     </div>
+  );
+}
+
+/** A titled run of the panel's fields */
+function PanelGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3 border-t pt-4 first:border-t-0 first:pt-0">
+      <h3 className="text-xs font-medium text-foreground">{title}</h3>
+      {children}
+    </section>
   );
 }
 

@@ -48,6 +48,8 @@ export type Channel = {
   p25Id?: number;
   /** DMR: the channel's colour code (0 to 15), undefined for Settings > DMR's */
   dmrCc?: number;
+  /** DMR: the timeslot sent (1 or 2), undefined for Settings > DMR's */
+  dmrTs?: number;
   /** P25: the channel's own NAC (0x000 to 0xFFE), undefined for none */
   p25Nac?: number;
   /** P25 with transmit: a repeater's input, 0 for the receive frequency */
@@ -74,11 +76,12 @@ export type DmrName = { id: number; name: string };
 /** An NXDN talkgroup or unit (NXDN_ID); tf: its filters as written, kept */
 export type NxdnName = DmrName & { tf?: string };
 /** A privacy key (KEY): DMR Basic Privacy (key ID 0, key 1 to 255) or the
- *  NXDN scrambler (key 1 to 32767); channel "" for every channel, a name, or
+ *  NXDN scrambler (key 1 to 32767); Hytera Basic Privacy (alg HBP, key ID 0,
+ *  10, 32 or 64 hex digits in key); channel "" for every channel, a name, or
  *  a name ending in * for every channel whose name starts so */
 export type PrivacyKey = {
-  mode: "DMR" | "NXDN" | "TETRA";
-  alg?: "TEA1" | "TEA2" | "TEA3";
+  mode: "DMR" | "NXDN" | "P25" | "TETRA";
+  alg?: "TEA1" | "TEA2" | "TEA3" | "AES256" | "HBP";
   keyId: number;
   key: number | string;
   channel: string;
@@ -230,13 +233,16 @@ export function readList(text: string): ChannelList {
       });
     } else if (name === "DMR_CHANNEL") {
       let cc: number | undefined;
+      let ts: number | undefined;
       const extra = args.slice(3).filter((a) => {
         const m = /^CC\((.+)\)$/.exec(a.trim());
+        const t = /^TS\((.+)\)$/.exec(a.trim());
         if (m) cc = n(m[1], line);
-        return !m;
+        if (t) ts = n(t[1], line);
+        return !m && !t;
       });
       const rxOnly = extra.length === 1 && extra[0].trim() === "RX_ONLY";
-      list.channels.push({ ...newChannel("DMR"), name: s(0), rx: n(args[1], line), dmrTx: !rxOnly, key: s(2), dmrCc: cc });
+      list.channels.push({ ...newChannel("DMR"), name: s(0), rx: n(args[1], line), dmrTx: !rxOnly, key: s(2), dmrCc: cc, dmrTs: ts });
     } else if (name === "NXDN_CHANNEL") {
       const word = args.length === 3 ? args[2].trim() : "";
       list.channels.push({
@@ -319,9 +325,14 @@ export function readList(text: string): ChannelList {
     } else if (name === "KEY") {
       const proto = args[0].trim();
       const channel = args.length === 5 ? s(4) : "";
+      const alg = args[1].trim();
       if (proto === "TETRA") {
-        const alg = args[1].trim() as PrivacyKey["alg"];
-        list.keys.push({ mode: "TETRA", alg, keyId: n(args[2], line), key: args[3].trim(), channel });
+        list.keys.push({ mode: "TETRA", alg: alg as PrivacyKey["alg"], keyId: n(args[2], line), key: args[3].trim(), channel });
+      } else if (alg === "HBP") {
+        list.keys.push({ mode: "DMR", alg: "HBP", keyId: n(args[2], line), key: args[3].trim(), channel });
+      } else if (alg === "AES256") {
+        const mode = proto === "P25" ? "P25" : "DMR";
+        list.keys.push({ mode, alg: "AES256", keyId: n(args[2], line), key: args[3].trim(), channel });
       } else {
         const mode = proto === "DMR" ? "DMR" : "NXDN";
         list.keys.push({ mode, keyId: n(args[2], line), key: n(args[3], line), channel });
@@ -352,7 +363,7 @@ function writeChannel(c: Channel): string {
   if (c.mode === "DMR" || c.mode === "NXDN") {
     if (c.cps && !c.dmrTx && !c.key) return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
     if (c.mode === "DMR")
-      return `DMR_CHANNEL(${name}, ${c.rx}, ${quote(c.key)}${c.dmrCc === undefined ? "" : `, CC(${c.dmrCc})`}${c.dmrTx ? "" : ", RX_ONLY"})`;
+      return `DMR_CHANNEL(${name}, ${c.rx}, ${quote(c.key)}${c.dmrCc === undefined ? "" : `, CC(${c.dmrCc})`}${c.dmrTs === undefined ? "" : `, TS(${c.dmrTs})`}${c.dmrTx ? "" : ", RX_ONLY"})`;
     return `NXDN_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : c.trunk ? `, ${c.trunk}` : ""})`;
   }
   if (c.mode === "P25" && !c.cps) {
@@ -410,9 +421,9 @@ export function writeList(list: ChannelList): string {
   );
   section("TETRA location areas", list.areas.map((a) => `TETRA_LA(${a.la}, ${quote(a.name)})`));
   section(
-    "Privacy keys: DMR Basic Privacy (BP), the NXDN scrambler and TETRA TEA; a channel name, or none for every channel",
+    "Privacy keys: DMR Basic Privacy (BP, Hytera HBP), the NXDN scrambler and TETRA TEA; a channel name, or none for every channel",
     list.keys.map((k) => {
-      const scheme = k.mode === "DMR" ? "BP" : k.mode === "NXDN" ? "SCRAMBLER" : (k.alg ?? "TEA1");
+      const scheme = k.alg === "AES256" || k.alg === "HBP" ? k.alg : k.mode === "DMR" ? "BP" : k.mode === "NXDN" ? "SCRAMBLER" : (k.alg ?? "TEA1");
       return `KEY(${k.mode}, ${scheme}, ${k.keyId}, ${k.key}${k.channel ? `, ${quote(k.channel)}` : ""})`;
     }),
   );
@@ -531,6 +542,8 @@ export function readImage(data: Uint8Array): ChannelList {
         if (mode === "NXDN") c.trunk = flags & CONTROL ? "CC" : flags & TRAFFIC ? "TRUNK" : "";
         // DMR: the colour code + 1 in the receive tone byte
         if (mode === "DMR" && u8(at + 15) >= 1 && u8(at + 15) <= 16) c.dmrCc = u8(at + 15) - 1;
+        // DMR: the timeslot sent in the transmit tone byte
+        if (mode === "DMR" && (u8(at + 16) === 1 || u8(at + 16) === 2)) c.dmrTs = u8(at + 16);
         c.dmrTx = !(flags & RX_ONLY);
         if (mode === "P25" && c.dmrTx) {
           // Its own talkgroup (tone bytes) and radio ID (tone flags, spare bytes)
@@ -640,7 +653,7 @@ export function readImage(data: Uint8Array): ChannelList {
     const ch = u16(r);
     const proto = u8(r + 2);
     const alg = u8(r + 3);
-    const mode = proto === 0 ? "DMR" : proto === 1 ? "NXDN" : "TETRA";
+    const mode = proto === 0 ? "DMR" : proto === 1 ? "NXDN" : proto === 2 ? "P25" : "TETRA";
     const channel = ch === 0xffff ? "" : (list.channels[ch]?.name ?? "");
     const k = `${mode},${u8(r + 4)},${channel}`;
     if (seen.has(k)) continue;
@@ -648,6 +661,12 @@ export function readImage(data: Uint8Array): ChannelList {
     if (mode === "TETRA") {
       const hex = Array.from({ length: 10 }, (_, j) => u8(r + 6 + j).toString(16).padStart(2, "0")).join("");
       list.keys.push({ mode, alg: TEA[alg as 4 | 5 | 6], keyId: u8(r + 4), key: hex, channel });
+    } else if (alg === 8 && keysRec === 40) {
+      const hex = Array.from({ length: u8(r + 5) }, (_, j) => u8(r + 6 + j).toString(16).padStart(2, "0")).join("");
+      list.keys.push({ mode: "DMR", alg: "HBP", keyId: u8(r + 4), key: hex, channel });
+    } else if (alg === 7) {
+      const hex = Array.from({ length: 32 }, (_, j) => u8(r + 6 + j).toString(16).padStart(2, "0")).join("");
+      list.keys.push({ mode: mode as "DMR" | "P25", alg: "AES256", keyId: u8(r + 4), key: hex, channel });
     } else {
       const key = alg === 2 ? u8(r + 6) : u16(r + 6);
       list.keys.push({ mode, keyId: u8(r + 4), key, channel });
@@ -690,4 +709,77 @@ export async function pullImage(
     onProgress?.(data.length, want);
   }
   return data;
+}
+/** Where the list edited on the radio is kept: two banks, each with a header */
+const EDIT_BANK_SIZE = 0x10000;
+const EDIT_HEADER_SIZE = 28;
+const EDIT_IMAGE_AT = 256;
+const EDIT_IMAGE_MAX = 0x10000 - 0x100;
+/** The flashed list's partition, which the edited copy's base CRC covers */
+const FLASHED_SIZE = 0x10000;
+
+export interface PulledList {
+  image: Uint8Array;
+  /** The list edited on the radio (front panel programming), not the flashed one */
+  edited: boolean;
+  /** An edited copy was there but made from an older flashed list: the radio ignores it too */
+  ignored: boolean;
+  /** The edited copy's sequence number */
+  seq?: number;
+}
+
+/**
+ * Read the channel list the radio is using: the list edited on the radio
+ * if there is a good one made from the flashed list, as the radio itself
+ * picks it (newest bank first, one that fails its CRC leaves the one
+ * before, one made from another flashed list is ignored), else the
+ * flashed list. Only the headers are read first: the whole flashed
+ * partition is read (for its CRC) only when an edited copy is there.
+ */
+export async function pullBest(
+  read: (addr: number, size: number) => Promise<Uint8Array>,
+  flashedAddr: number,
+  editAddr: number,
+  onProgress?: (done: number, total: number) => void,
+): Promise<PulledList> {
+  const banks: { bank: number; seq: number; imageLen: number; imageCrc: number; baseCrc: number }[] = [];
+  for (let bank = 0; bank < 2; bank++) {
+    const h = await read(editAddr + bank * EDIT_BANK_SIZE, EDIT_HEADER_SIZE);
+    const v = new DataView(h.buffer, h.byteOffset, h.byteLength);
+    const seq = v.getUint32(8, true);
+    const imageLen = v.getUint32(12, true);
+    const ok =
+      v.getUint32(0, true) === 0x4548434f && // "OCHE"
+      v.getUint16(4, true) === 1 &&
+      v.getUint16(6, true) === EDIT_HEADER_SIZE &&
+      seq !== 0 &&
+      seq !== 0xffffffff &&
+      imageLen > 0 &&
+      imageLen <= EDIT_IMAGE_MAX &&
+      v.getUint32(24, true) === crc32(h.subarray(0, 24));
+    if (ok) banks.push({ bank, seq, imageLen, imageCrc: v.getUint32(16, true), baseCrc: v.getUint32(20, true) });
+  }
+  banks.sort((a, b) => b.seq - a.seq);
+
+  if (banks.length === 0) {
+    const image = await pullImage(read, flashedAddr, onProgress);
+    return { image, edited: false, ignored: false };
+  }
+
+  const flashed = await read(flashedAddr, FLASHED_SIZE);
+  onProgress?.(1, 2);
+  const flashedCrc = crc32(flashed);
+  for (const b of banks) {
+    const image = await read(editAddr + b.bank * EDIT_BANK_SIZE + EDIT_IMAGE_AT, b.imageLen);
+    if (crc32(image) !== b.imageCrc) continue; // damaged: the older bank, as the radio does
+    if (b.baseCrc === flashedCrc) {
+      onProgress?.(2, 2);
+      return { image, edited: true, ignored: false, seq: b.seq };
+    }
+    // Made from another flashed list: the radio uses the flashed one
+    if (ascii(flashed.subarray(0, 4)) !== "OCHL") throw new ListError("the radio has no channel list (no OCHL where it goes)");
+    return { image: flashed.slice(0, Math.min(imageExtent(flashed), FLASHED_SIZE)), edited: false, ignored: true, seq: b.seq };
+  }
+  const image = await pullImage(read, flashedAddr, onProgress);
+  return { image, edited: false, ignored: false };
 }

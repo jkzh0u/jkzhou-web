@@ -97,14 +97,16 @@ const ZONE_HEADER_SIZE = 16;
 const MAX_ZONES = 64;
 const KEY_EVERY = 0xffff;
 /** enum keyringProto and enum keyringAlg (core/keyring.h) */
-const KEY_PROTOS: Record<string, number> = { DMR: 0, NXDN: 1, TETRA: 3 };
-const KEY_PROTO_MODES: Record<string, number> = { DMR: 2, NXDN: 5, TETRA: 4 };
-const KEY_ALGS: Record<string, { code: number; proto: string }> = {
+const KEY_PROTOS: Record<string, number> = { DMR: 0, NXDN: 1, P25: 2, TETRA: 3 };
+const KEY_PROTO_MODES: Record<string, number> = { DMR: 2, NXDN: 5, P25: 6, TETRA: 4 };
+const KEY_ALGS: Record<string, { code: number; proto: string | string[] }> = {
   SCRAMBLER: { code: 1, proto: "NXDN" },
   BP: { code: 2, proto: "DMR" },
   TEA1: { code: 4, proto: "TETRA" },
   TEA2: { code: 5, proto: "TETRA" },
   TEA3: { code: 6, proto: "TETRA" },
+  AES256: { code: 7, proto: ["DMR", "P25"] },
+  HBP: { code: 8, proto: "DMR" },
 };
 /** Largest image the C62's channel partition holds */
 export const MAX_IMAGE_SIZE = 0x10000;
@@ -484,15 +486,20 @@ function parse(text: string, nxdn: boolean): Parsed {
       tgMask = Number(m);
       args = all.slice(0, -1);
     }
-    // DMR channels: CC(n), the colour code, after the key, as chlist.py
+    // DMR channels: CC(n), the colour code, and TS(n), the timeslot sent, after the key, as chlist.py
     let dmrCc: number | null = null;
+    let dmrTs = 0;
     if (name === "DMR_CHANNEL") {
       const rest: string[] = [];
       for (const a of all.slice(WANT[name])) {
         const m = /^CC\((.+)\)$/.exec(a.trim());
+        const t = /^TS\((.+)\)$/.exec(a.trim());
         if (m) {
           dmrCc = Number(num(m[1], line));
           if (!(dmrCc >= 0 && dmrCc <= 15)) throw new ListError(`line ${line}: colour code ${dmrCc}: 0 to 15`);
+        } else if (t) {
+          dmrTs = Number(num(t[1], line));
+          if (dmrTs !== 1 && dmrTs !== 2) throw new ListError(`line ${line}: timeslot ${dmrTs}: 1 or 2`);
         } else rest.push(a);
       }
       all = [...all.slice(0, WANT[name]), ...rest];
@@ -625,7 +632,7 @@ function parse(text: string, nxdn: boolean): Parsed {
         for (let i = 0; i < 5; i++) bytes[i] = Number((v >> BigInt(8 * (4 - i))) & BigInt(0xff));
         out.keys.push({ channel: out.channels.length, key: bytes });
       }
-      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_DMR, bw: BW_12_5, flags: txWord === "RX_ONLY" ? RX_ONLY : 0, rxt: dmrCc === null ? 0 : dmrCc + 1, txt: 0, tflags: 0 });
+      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_DMR, bw: BW_12_5, flags: txWord === "RX_ONLY" ? RX_ONLY : 0, rxt: dmrCc === null ? 0 : dmrCc + 1, txt: dmrTs, tflags: 0 });
     } else if (name === "NXDN_CHANNEL") {
       const freq = freqOf(args[1], line);
       const flags =
@@ -716,9 +723,11 @@ function privacyKeys(
     const proto = args[0].trim();
     const alg = args[1].trim();
     if (!(proto in KEY_PROTOS)) throw new ListError(`line ${line}: KEY protocol '${proto}': DMR, NXDN or TETRA`);
-    if (!(alg in KEY_ALGS)) throw new ListError(`line ${line}: KEY algorithm '${alg}': SCRAMBLER, BP or TEA1/TEA2/TEA3`);
+    if (!(alg in KEY_ALGS)) throw new ListError(`line ${line}: KEY algorithm '${alg}': SCRAMBLER, BP, HBP, AES256 or TEA1/TEA2/TEA3`);
     const { code, proto: algProto } = KEY_ALGS[alg];
-    if (algProto !== proto) throw new ListError(`line ${line}: ${alg} is ${algProto}'s, not ${proto}'s`);
+    const allowed = Array.isArray(algProto) ? algProto : [algProto];
+    if (!allowed.includes(proto))
+      throw new ListError(`line ${line}: ${alg} is ${allowed.join(" or ")}'s, not ${proto}'s`);
     const keyId = Number(num(args[2], line));
     const key = new Uint8Array(32);
     let keyLen: number;
@@ -735,6 +744,22 @@ function privacyKeys(
       if (!(value >= 1 && value <= 255)) throw new ListError(`line ${line}: Basic Privacy key ${args[3]}: 1 to 255`);
       key[0] = value;
       keyLen = 1;
+    } else if (alg === "HBP") {
+      if (keyId !== 0) throw new ListError(`line ${line}: Hytera Basic Privacy sends no key ID: use 0`);
+      const h = args[3].trim();
+      if (!/^([0-9a-fA-F]{10}|[0-9a-fA-F]{32}|[0-9a-fA-F]{64})$/.test(h))
+        throw new ListError(
+          `line ${line}: Hytera Basic Privacy key ${args[3]}: exactly 10, 32 or 64 hex digits (40, 128 or 256 bits)`,
+        );
+      keyLen = h.length / 2;
+      for (let j = 0; j < keyLen; j++) key[j] = parseInt(h.slice(j * 2, j * 2 + 2), 16);
+    } else if (alg === "AES256") {
+      if (!(keyId >= 0 && keyId <= 255)) throw new ListError(`line ${line}: key ID ${args[2]}: 0 to 255`);
+      const h = args[3].trim();
+      if (!/^[0-9a-fA-F]{64}$/.test(h))
+        throw new ListError(`line ${line}: AES-256 key ${args[3]}: exactly 64 hex digits (256 bits)`);
+      for (let j = 0; j < 32; j++) key[j] = parseInt(h.slice(j * 2, j * 2 + 2), 16);
+      keyLen = 32;
     } else {
       if (!(keyId >= 0 && keyId <= 255)) throw new ListError(`line ${line}: key ID ${args[2]}: 0 to 255`);
       const h = args[3].trim();
