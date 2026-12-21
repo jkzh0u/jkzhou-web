@@ -1131,12 +1131,111 @@ function tetraBigLine(g: Gfx, y: number, largest: FontKey, prefix: string | null
   g.print(x + wp, y, font, "left", ct, text);
 }
 
+/** The country of a TETRA network code (MCC), as tetraHunt_country() in the firmware */
+const TETRA_COUNTRIES: [number, number, string][] = [
+  [202, 0, "Greece"],
+  [204, 0, "Netherlands"],
+  [206, 0, "Belgium"],
+  [208, 0, "France"],
+  [214, 0, "Spain"],
+  [216, 0, "Hungary"],
+  [219, 0, "Croatia"],
+  [220, 0, "Serbia"],
+  [222, 0, "Italy"],
+  [226, 0, "Romania"],
+  [228, 0, "Switzerland"],
+  [230, 0, "Czechia"],
+  [231, 0, "Slovakia"],
+  [232, 0, "Austria"],
+  [234, 1, "UK"],
+  [238, 0, "Denmark"],
+  [240, 0, "Sweden"],
+  [242, 0, "Norway"],
+  [244, 0, "Finland"],
+  [246, 0, "Lithuania"],
+  [247, 0, "Latvia"],
+  [248, 0, "Estonia"],
+  [250, 0, "Russia"],
+  [255, 0, "Ukraine"],
+  [257, 0, "Belarus"],
+  [260, 0, "Poland"],
+  [262, 0, "Germany"],
+  [268, 0, "Portugal"],
+  [270, 0, "Luxembourg"],
+  [272, 0, "Ireland"],
+  [274, 0, "Iceland"],
+  [278, 0, "Malta"],
+  [280, 0, "Cyprus"],
+  [284, 0, "Bulgaria"],
+  [286, 0, "Turkey"],
+  [293, 0, "Slovenia"],
+  [302, 0, "Canada"],
+  [310, 6, "USA"],
+  [334, 0, "Mexico"],
+  [404, 1, "India"],
+  [420, 0, "S. Arabia"],
+  [424, 0, "UAE"],
+  [425, 0, "Israel"],
+  [427, 0, "Qatar"],
+  [440, 1, "Japan"],
+  [450, 0, "S. Korea"],
+  [454, 0, "Hong Kong"],
+  [460, 0, "China"],
+  [466, 0, "Taiwan"],
+  [502, 0, "Malaysia"],
+  [505, 0, "Australia"],
+  [510, 0, "Indonesia"],
+  [515, 0, "Philippines"],
+  [520, 0, "Thailand"],
+  [525, 0, "Singapore"],
+  [530, 0, "N. Zealand"],
+  [602, 0, "Egypt"],
+  [655, 0, "S. Africa"],
+  [722, 0, "Argentina"],
+  [724, 0, "Brazil"],
+  [730, 0, "Chile"],
+  [732, 0, "Colombia"],
+];
+function tetraCountry(mcc: number): string | undefined {
+  return TETRA_COUNTRIES.find(([m, more]) => mcc >= m && mcc <= m + more)?.[2];
+}
+
+/** Names longer than 7 letters, by four letters (tetraHunt_countryShort() in the firmware) */
+const TETRA_COUNTRY_ABBR: Record<string, string> = {
+  "Netherlands": "NETH",
+  "Switzerland": "SWIZ",
+  "Luxembourg": "LUXB",
+  "Lithuania": "LITH",
+  "Portugal": "PORT",
+  "Bulgaria": "BULG",
+  "Slovenia": "SLVN",
+  "Slovakia": "SLVK",
+  "S. Arabia": "SAUD",
+  "S. Korea": "SKOR",
+  "Hong Kong": "HKNG",
+  "Malaysia": "MALY",
+  "Indonesia": "INDO",
+  "Philippines": "PHIL",
+  "Thailand": "THAI",
+  "Singapore": "SING",
+  "N. Zealand": "NZLD",
+  "S. Africa": "SAFR",
+  "Argentina": "ARGE",
+  "Colombia": "COLO",
+  "Australia": "AUST",
+};
+function tetraCountryShort(mcc: number): string | undefined {
+  const name = tetraCountry(mcc);
+  if (name === undefined || name.length <= 7) return name;
+  return TETRA_COUNTRY_ABBR[name] ?? name;
+}
+
 function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
   const st = d.st, inf = d.inf;
   const col = (c: Color) => (alarm ? WHITE : c);
   const sync = st.sync === "1";
   const callShown = sync && st.call === "1";
-  const where = inf.dl ? inf.dln || `LA ${inf.la ?? ""}` : `${st.mcc ?? 0}-${st.mnc ?? 0}`;
+  const where = inf.dl ? inf.dln || `${tetraCountryShort(n(st.mcc)) ? `${tetraCountryShort(n(st.mcc))} ` : ""}LA ${inf.la ?? ""}` : `${st.mcc ?? 0}-${st.mnc ?? 0}`;
 
   if (callShown) {
     // Read from the left: the kind of call and how long it talks, the group

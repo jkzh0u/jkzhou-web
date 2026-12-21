@@ -159,7 +159,9 @@ function summary(c: Channel, keyed: boolean): string {
       if (c.dmrTx && c.p25TxHz) bits.push(`tx ${formatMhz(c.p25TxHz)}`);
       if (c.dmrTx && c.p25Tg) bits.push(`TG ${c.p25Tg}`);
     }
+    if (c.mode === "YSF" && c.dmrTx && c.p25TxHz) bits.push(`tx ${formatMhz(c.p25TxHz)}`);
     if (c.mode === "DMR" && c.dmrCc !== undefined) bits.push(`CC${c.dmrCc}`);
+    if (c.mode === "DMR" && c.dmrRs !== undefined) bits.push(`RS${c.dmrRs === 3 ? "both" : c.dmrRs}`);
     if (c.mode === "DMR" && c.dmrTs !== undefined) bits.push(`TS${c.dmrTs}`);
     if (c.mode === "DMR" && c.key) bits.push("EP");
   }
@@ -588,7 +590,7 @@ function ChannelPanel({
 
       {DIGITAL_TX.includes(c.mode) && (
         <Check checked={c.dmrTx} onChange={(v) => set({ dmrTx: v, cps: false })}>
-          transmit{c.mode === "P25" ? "" : " (simplex)"}
+          transmit{c.mode === "P25" || c.mode === "YSF" ? "" : " (simplex)"}
         </Check>
       )}
 
@@ -599,6 +601,12 @@ function ChannelPanel({
             <option value="CC">control channel</option>
             <option value="TRUNK">traffic channel</option>
           </select>
+        </Field>
+      )}
+
+      {c.mode === "YSF" && c.dmrTx && (
+        <Field label="transmit MHz" hint="a repeater's input; empty: simplex">
+          <NumberField value={c.p25TxHz ?? 0} format={formatMhz} parse={parseMhz} onChange={(p25TxHz) => set({ p25TxHz })} placeholder="simplex" />
         </Field>
       )}
 
@@ -646,6 +654,21 @@ function ChannelPanel({
                 CC {i}
               </option>
             ))}
+          </select>
+        </Field>
+      )}
+
+      {c.mode === "DMR" && (
+        <Field label="rx timeslot" hint="heard on this channel; settings: Settings › DMR's slot">
+          <select
+            value={c.dmrRs ?? ""}
+            onChange={(e) => set({ dmrRs: e.target.value === "" ? undefined : Number(e.target.value) })}
+            className={SELECT}
+          >
+            <option value="">settings</option>
+            <option value={1}>TS1 only</option>
+            <option value={2}>TS2 only</option>
+            <option value={3}>both</option>
           </select>
         </Field>
       )}

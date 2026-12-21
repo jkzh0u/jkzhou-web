@@ -50,9 +50,11 @@ export type Channel = {
   dmrCc?: number;
   /** DMR: the timeslot sent (1 or 2), undefined for Settings > DMR's */
   dmrTs?: number;
+  /** DMR: the timeslot heard (1, 2 or 3 for both), undefined for Settings > DMR's */
+  dmrRs?: number;
   /** P25: the channel's own NAC (0x000 to 0xFFE), undefined for none */
   p25Nac?: number;
-  /** P25 with transmit: a repeater's input, 0 for the receive frequency */
+  /** P25 and YSF with transmit: a repeater's input, 0 for the receive frequency */
   p25TxHz?: number;
   /** The zone it is in (ZONE), "" or undefined for none */
   zone?: string;
@@ -234,15 +236,18 @@ export function readList(text: string): ChannelList {
     } else if (name === "DMR_CHANNEL") {
       let cc: number | undefined;
       let ts: number | undefined;
+      let rs: number | undefined;
       const extra = args.slice(3).filter((a) => {
         const m = /^CC\((.+)\)$/.exec(a.trim());
         const t = /^TS\((.+)\)$/.exec(a.trim());
+        const r = /^RS\((.+)\)$/.exec(a.trim());
         if (m) cc = n(m[1], line);
         if (t) ts = n(t[1], line);
-        return !m && !t;
+        if (r) rs = r[1].trim().toUpperCase() === "BOTH" ? 3 : n(r[1], line);
+        return !m && !t && !r;
       });
       const rxOnly = extra.length === 1 && extra[0].trim() === "RX_ONLY";
-      list.channels.push({ ...newChannel("DMR"), name: s(0), rx: n(args[1], line), dmrTx: !rxOnly, key: s(2), dmrCc: cc, dmrTs: ts });
+      list.channels.push({ ...newChannel("DMR"), name: s(0), rx: n(args[1], line), dmrTx: !rxOnly, key: s(2), dmrCc: cc, dmrTs: ts, dmrRs: rs });
     } else if (name === "NXDN_CHANNEL") {
       const word = args.length === 3 ? args[2].trim() : "";
       list.channels.push({
@@ -285,7 +290,19 @@ export function readList(text: string): ChannelList {
       });
     } else if (name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") {
       const mode = name === "DSTAR_CHANNEL" ? "DSTAR" : "YSF";
-      list.channels.push({ ...newChannel(mode), name: s(0), rx: n(args[1], line), width: 12500, dmrTx: (args[2] ?? "").trim() === "TX" });
+      // YSF: TX(hz) anywhere after the frequency is a repeater's input
+      let txHz = 0;
+      const rest: string[] = [];
+      for (const a of args.slice(2)) {
+        const w = a.trim();
+        const m = /^TX\((.+)\)$/.exec(w);
+        if (m && mode === "YSF") {
+          txHz = n(m[1], line);
+          rest.push("TX");
+        } else rest.push(w);
+      }
+      const tx = rest[0] === "TX";
+      list.channels.push({ ...newChannel(mode), name: s(0), rx: n(args[1], line), width: 12500, dmrTx: tx, p25TxHz: tx ? txHz : 0 });
     } else if (name === "TETRA_ID") {
       list.talkgroups.push({
         ssi: n(args[0], line),
@@ -363,7 +380,7 @@ function writeChannel(c: Channel): string {
   if (c.mode === "DMR" || c.mode === "NXDN") {
     if (c.cps && !c.dmrTx && !c.key) return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
     if (c.mode === "DMR")
-      return `DMR_CHANNEL(${name}, ${c.rx}, ${quote(c.key)}${c.dmrCc === undefined ? "" : `, CC(${c.dmrCc})`}${c.dmrTs === undefined ? "" : `, TS(${c.dmrTs})`}${c.dmrTx ? "" : ", RX_ONLY"})`;
+      return `DMR_CHANNEL(${name}, ${c.rx}, ${quote(c.key)}${c.dmrCc === undefined ? "" : `, CC(${c.dmrCc})`}${c.dmrTs === undefined ? "" : `, TS(${c.dmrTs})`}${c.dmrRs === undefined ? "" : `, RS(${c.dmrRs === 3 ? "BOTH" : c.dmrRs})`}${c.dmrTx ? "" : ", RX_ONLY"})`;
     return `NXDN_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : c.trunk ? `, ${c.trunk}` : ""})`;
   }
   if (c.mode === "P25" && !c.cps) {
@@ -373,7 +390,7 @@ function writeChannel(c: Channel): string {
     const tx = c.p25TxHz && c.p25TxHz !== c.rx ? `TX(${c.p25TxHz})` : "TX";
     return `P25_CHANNEL(${name}, ${c.rx}, ${tx}${nac}${own})`;
   }
-  if ((c.mode === "DSTAR" || c.mode === "YSF") && !c.cps) return `${c.mode}_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : ""})`;
+  if ((c.mode === "DSTAR" || c.mode === "YSF") && !c.cps) return `${c.mode}_CHANNEL(${name}, ${c.rx}${c.dmrTx ? (c.mode === "YSF" && c.p25TxHz && c.p25TxHz !== c.rx ? `, TX(${c.p25TxHz})` : ", TX") : ""})`;
   return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
 }
 
@@ -541,7 +558,9 @@ export function readImage(data: Uint8Array): ChannelList {
         c.width = mode === "DMR" ? 25000 : 12500;
         if (mode === "NXDN") c.trunk = flags & CONTROL ? "CC" : flags & TRAFFIC ? "TRUNK" : "";
         // DMR: the colour code + 1 in the receive tone byte
-        if (mode === "DMR" && u8(at + 15) >= 1 && u8(at + 15) <= 16) c.dmrCc = u8(at + 15) - 1;
+        if (mode === "DMR" && (u8(at + 15) & 0x1f) >= 1 && (u8(at + 15) & 0x1f) <= 16) c.dmrCc = (u8(at + 15) & 0x1f) - 1;
+        // DMR: the timeslot heard in its bits 5 and 6 (1, 2, 3 both)
+        if (mode === "DMR" && ((u8(at + 15) >> 5) & 3) !== 0) c.dmrRs = (u8(at + 15) >> 5) & 3;
         // DMR: the timeslot sent in the transmit tone byte
         if (mode === "DMR" && (u8(at + 16) === 1 || u8(at + 16) === 2)) c.dmrTs = u8(at + 16);
         c.dmrTx = !(flags & RX_ONLY);
@@ -551,6 +570,7 @@ export function readImage(data: Uint8Array): ChannelList {
           c.p25Id = tf | (u16(at + 18) << 8);
           if (tx !== rx) c.p25TxHz = tx;
         }
+        if (mode === "YSF" && c.dmrTx && tx !== rx) c.p25TxHz = tx;
         if (mode === "P25") {
           // NAC + 1 in the bandwidth byte's bits 1-7 and the flags' bits 3-7
           const v = (bw >> 1) | ((flags >> 3) << 7);

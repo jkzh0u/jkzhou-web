@@ -489,12 +489,19 @@ function parse(text: string, nxdn: boolean): Parsed {
     // DMR channels: CC(n), the colour code, and TS(n), the timeslot sent, after the key, as chlist.py
     let dmrCc: number | null = null;
     let dmrTs = 0;
+    let dmrRs = 0;
     if (name === "DMR_CHANNEL") {
       const rest: string[] = [];
       for (const a of all.slice(WANT[name])) {
         const m = /^CC\((.+)\)$/.exec(a.trim());
         const t = /^TS\((.+)\)$/.exec(a.trim());
-        if (m) {
+        const r = /^RS\((.+)\)$/.exec(a.trim());
+        if (r) {
+          // The slot heard: 1, 2 or BOTH, in the receive tone byte's bits 5 and 6
+          const v = r[1].trim().toUpperCase();
+          if (v !== "1" && v !== "2" && v !== "BOTH") throw new ListError(`line ${line}: receive slot ${v}: 1, 2 or BOTH`);
+          dmrRs = v === "BOTH" ? 3 : Number(v);
+        } else if (m) {
           dmrCc = Number(num(m[1], line));
           if (!(dmrCc >= 0 && dmrCc <= 15)) throw new ListError(`line ${line}: colour code ${dmrCc}: 0 to 15`);
         } else if (t) {
@@ -542,6 +549,25 @@ function parse(text: string, nxdn: boolean): Parsed {
       }
       p25Tx = [tg, id];
       args = args.slice(0, WANT[name]);
+    }
+    // YSF channels: TX(hz) anywhere after the frequency is a repeater's
+    // input and means TX, as P25 (not D-STAR for now: it sends on its
+    // receive frequency only)
+    let dvTxHz = 0;
+    if (name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") {
+      const rest: string[] = [];
+      for (const a of all.slice(WANT[name])) {
+        let w = a.trim();
+        const m = /^TX\((.+)\)$/.exec(w);
+        if (m && name === "DSTAR_CHANNEL") throw new ListError(`line ${line}: DSTAR_CHANNEL: no TX(hz) yet, it sends on its receive frequency`);
+        if (m) {
+          dvTxHz = freqOf(m[1], line);
+          w = "TX";
+        }
+        rest.push(w);
+      }
+      all = [...all.slice(0, WANT[name]), ...rest];
+      args = all;
     }
     if ((name === "DMR_CHANNEL" || name === "NXDN_CHANNEL" || name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") && all.length === WANT[name] + 1) {
       txWord = all[all.length - 1].trim();
@@ -632,7 +658,7 @@ function parse(text: string, nxdn: boolean): Parsed {
         for (let i = 0; i < 5; i++) bytes[i] = Number((v >> BigInt(8 * (4 - i))) & BigInt(0xff));
         out.keys.push({ channel: out.channels.length, key: bytes });
       }
-      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_DMR, bw: BW_12_5, flags: txWord === "RX_ONLY" ? RX_ONLY : 0, rxt: dmrCc === null ? 0 : dmrCc + 1, txt: dmrTs, tflags: 0 });
+      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_DMR, bw: BW_12_5, flags: txWord === "RX_ONLY" ? RX_ONLY : 0, rxt: (dmrCc === null ? 0 : dmrCc + 1) | (dmrRs << 5), txt: dmrTs, tflags: 0 });
     } else if (name === "NXDN_CHANNEL") {
       const freq = freqOf(args[1], line);
       const flags =
@@ -661,7 +687,7 @@ function parse(text: string, nxdn: boolean): Parsed {
     } else if (name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") {
       const freq = freqOf(args[1], line);
       const mode = name === "DSTAR_CHANNEL" ? OPMODES.OPMODE_DSTAR : OPMODES.OPMODE_YSF;
-      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode, bw: BW_12_5, flags: txWord === "TX" ? 0 : RX_ONLY, rxt: 0, txt: 0, tflags: 0 });
+      out.channels.push({ rx: freq, tx: dvTxHz || freq, name: str(args[0], line), mode, bw: BW_12_5, flags: txWord === "TX" ? 0 : RX_ONLY, rxt: 0, txt: 0, tflags: 0 });
     } else if (name === "DMR_ID") {
       const ident = num(args[0], line);
       if (ident < BigInt(1) || ident >= BigInt(1) << BigInt(24)) throw new ListError(`line ${line}: DMR ID ${args[0]}: 1 to 16777215`);

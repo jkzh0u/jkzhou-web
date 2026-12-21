@@ -161,6 +161,14 @@ DMR_ID(3021234, "Bob")`,
             code: `NXDN_CHANNEL("GO Lakeshore", 160830000)
 NXDN_ID(100, "Dispatch")`,
           },
+          {
+            type: "p",
+            text: "YSF channels (`YSF_CHANNEL`) are simplex by default. for a repeater add `TX(hz)` with its input frequency; it means transmit, and may come anywhere after the frequency. D-STAR channels transmit on their receive frequency only for now.",
+          },
+          {
+            type: "code",
+            code: `YSF_CHANNEL("Repeater", 438950000, TX(431350000))`,
+          },
         ],
       },
     ],
