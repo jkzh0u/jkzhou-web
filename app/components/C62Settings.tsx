@@ -157,6 +157,9 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "tsave", label: "save calls", kind: "options", options: [[0, "off"], [1, "all"], [2, "marked"], [3, "in the filter"]] },
       { key: "tafc", label: "frequency correction", kind: "on" },
       { key: "tfrq", label: "show freq (off: in vfo only, on: always)", kind: "on" },
+      { key: "tcc", label: "cell country", kind: "on" },
+      { key: "tcn", label: "cell network", kind: "on" },
+      { key: "tcl", label: "cell LA", kind: "on" },
     ],
   },
   {
