@@ -128,7 +128,7 @@ type Player = {
 };
 const PEAKS = 480;
 
-const MODE_NAMES: Record<string, string> = { F: "FM", D: "DMR", M: "M17", T: "TETRA", N: "NXDN", P: "P25", S: "D-STAR", Y: "YSF" };
+const MODE_NAMES: Record<string, string> = { F: "FM", D: "DMR", M: "M17", T: "TETRA", N: "NXDN", P: "P25", S: "D-STAR", Y: "YSF", R: "dPMR" };
 const ROAM_STATES = ["on the cell", "checking neighbours", "measuring every carrier", "trying cells", "waiting to search again"];
 const LOADS = ["unknown", "low", "medium", "high"];
 /** A call ends after this long without activity */

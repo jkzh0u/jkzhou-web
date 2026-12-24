@@ -18,8 +18,9 @@ import {
   TF_EVERY,
   TF_SAVE,
 } from "./chlist";
+import { dpmrIdWord, dpmrParseId } from "./dpmrId";
 
-export const MODES = ["FM", "DMR", "M17", "TETRA", "NXDN", "P25", "DSTAR", "YSF"] as const;
+export const MODES = ["FM", "DMR", "M17", "TETRA", "NXDN", "P25", "DSTAR", "YSF", "DPMR"] as const;
 export type Mode = (typeof MODES)[number];
 
 export type Channel = {
@@ -43,6 +44,8 @@ export type Channel = {
   key: string;
   /** NXDN: a trunked system's control channel (CC) or traffic channel (TRUNK) */
   trunk: "" | "CC" | "TRUNK";
+  /** NXDN: 9600 bit/s (NXDN96); undefined for NXDN48 */
+  nxdn96?: boolean;
   /** P25 with transmit: the channel's own talkgroup and radio ID, 0 for Settings > P25's */
   p25Tg?: number;
   p25Id?: number;
@@ -54,8 +57,12 @@ export type Channel = {
   dmrRs?: number;
   /** P25: the channel's own NAC (0x000 to 0xFFE), undefined for none */
   p25Nac?: number;
-  /** P25 and YSF with transmit: a repeater's input, 0 for the receive frequency */
+  /** P25, YSF and dPMR with transmit: a repeater's input, 0 for the receive frequency */
   p25TxHz?: number;
+  /** dPMR: the channel code (0 to 63), undefined for Settings > dPMR's */
+  dpmrCc?: number;
+  /** dPMR with transmit: the ID its calls go to (24 bits), 0 for Settings > dPMR's */
+  dpmrTo?: number;
   /** The zone it is in (ZONE), "" or undefined for none */
   zone?: string;
 };
@@ -78,11 +85,11 @@ export type DmrName = { id: number; name: string };
 /** An NXDN talkgroup or unit (NXDN_ID); tf: its filters as written, kept */
 export type NxdnName = DmrName & { tf?: string };
 /** A privacy key (KEY): DMR Basic Privacy (key ID 0, key 1 to 255) or the
- *  NXDN scrambler (key 1 to 32767); Hytera Basic Privacy (alg HBP, key ID 0,
+ *  NXDN scrambler (key 1 to 32767), as dPMR's (key ID 0); Hytera Basic Privacy (alg HBP, key ID 0,
  *  10, 32 or 64 hex digits in key); channel "" for every channel, a name, or
  *  a name ending in * for every channel whose name starts so */
 export type PrivacyKey = {
-  mode: "DMR" | "NXDN" | "P25" | "TETRA";
+  mode: "DMR" | "NXDN" | "P25" | "TETRA" | "DPMR";
   alg?: "TEA1" | "TEA2" | "TEA3" | "AES256" | "HBP";
   keyId: number;
   key: number | string;
@@ -143,6 +150,7 @@ const MODE_OF: Record<number, Mode> = {
   [OPMODES.OPMODE_P25]: "P25",
   [OPMODES.OPMODE_DSTAR]: "DSTAR",
   [OPMODES.OPMODE_YSF]: "YSF",
+  [OPMODES.OPMODE_DPMR]: "DPMR",
 };
 
 const ascii = (b: Uint8Array) => String.fromCharCode(...b);
@@ -249,7 +257,9 @@ export function readList(text: string): ChannelList {
       const rxOnly = extra.length === 1 && extra[0].trim() === "RX_ONLY";
       list.channels.push({ ...newChannel("DMR"), name: s(0), rx: n(args[1], line), dmrTx: !rxOnly, key: s(2), dmrCc: cc, dmrTs: ts, dmrRs: rs });
     } else if (name === "NXDN_CHANNEL") {
-      const word = args.length === 3 ? args[2].trim() : "";
+      const words = args.slice(2).map((a) => a.trim());
+      const nxdn96 = words.includes("NXDN96");
+      const word = words.find((w) => w !== "NXDN96") ?? "";
       list.channels.push({
         ...newChannel("NXDN"),
         name: s(0),
@@ -257,6 +267,7 @@ export function readList(text: string): ChannelList {
         width: 12500,
         dmrTx: word === "TX",
         trunk: word === "CC" || word === "TRUNK" ? word : "",
+        ...(nxdn96 ? { nxdn96 } : {}),
       });
     } else if (name === "P25_CHANNEL") {
       // NAC(0x293) and TX(hz) may come anywhere after the frequency
@@ -303,6 +314,18 @@ export function readList(text: string): ChannelList {
       }
       const tx = rest[0] === "TX";
       list.channels.push({ ...newChannel(mode), name: s(0), rx: n(args[1], line), width: 12500, dmrTx: tx, p25TxHz: tx ? txHz : 0 });
+    } else if (name === "DPMR_CHANNEL") {
+      const c: Channel = { ...newChannel("DPMR"), name: s(0), rx: n(args[1], line), width: 12500 };
+      for (const a of args.slice(2)) {
+        const m = /^(CC|TX|TO)(?:\((.+)\))?$/.exec(a.trim());
+        if (m?.[1] === "CC") c.dpmrCc = n(m[2], line);
+        else if (m?.[1] === "TO") c.dpmrTo = dpmrParseId(ascii(listString(m[2], line)));
+        else if (m) {
+          c.dmrTx = true;
+          c.p25TxHz = m[2] ? n(m[2], line) : 0;
+        }
+      }
+      list.channels.push(c);
     } else if (name === "TETRA_ID") {
       list.talkgroups.push({
         ssi: n(args[0], line),
@@ -351,7 +374,7 @@ export function readList(text: string): ChannelList {
         const mode = proto === "P25" ? "P25" : "DMR";
         list.keys.push({ mode, alg: "AES256", keyId: n(args[2], line), key: args[3].trim(), channel });
       } else {
-        const mode = proto === "DMR" ? "DMR" : "NXDN";
+        const mode = proto === "DMR" ? "DMR" : proto === "DPMR" ? "DPMR" : "NXDN";
         list.keys.push({ mode, keyId: n(args[2], line), key: n(args[3], line), channel });
       }
     }
@@ -378,9 +401,10 @@ function writeChannel(c: Channel): string {
     return `FM_CHANNEL(${name}, ${c.rx}, ${c.tx}, ${c.width}, ${c.rxTone || 0}, ${c.txTone || 0})`;
   }
   if (c.mode === "DMR" || c.mode === "NXDN") {
-    if (c.cps && !c.dmrTx && !c.key) return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
+    if (c.cps && !c.dmrTx && !c.key && !c.nxdn96) return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
     if (c.mode === "DMR")
       return `DMR_CHANNEL(${name}, ${c.rx}, ${quote(c.key)}${c.dmrCc === undefined ? "" : `, CC(${c.dmrCc})`}${c.dmrTs === undefined ? "" : `, TS(${c.dmrTs})`}${c.dmrRs === undefined ? "" : `, RS(${c.dmrRs === 3 ? "BOTH" : c.dmrRs})`}${c.dmrTx ? "" : ", RX_ONLY"})`;
+    if (c.nxdn96) return `NXDN_CHANNEL(${name}, ${c.rx}, NXDN96${c.dmrTx ? ", TX" : c.trunk ? `, ${c.trunk}` : ""})`;
     return `NXDN_CHANNEL(${name}, ${c.rx}${c.dmrTx ? ", TX" : c.trunk ? `, ${c.trunk}` : ""})`;
   }
   if (c.mode === "P25" && !c.cps) {
@@ -391,6 +415,11 @@ function writeChannel(c: Channel): string {
     return `P25_CHANNEL(${name}, ${c.rx}, ${tx}${nac}${own})`;
   }
   if ((c.mode === "DSTAR" || c.mode === "YSF") && !c.cps) return `${c.mode}_CHANNEL(${name}, ${c.rx}${c.dmrTx ? (c.mode === "YSF" && c.p25TxHz && c.p25TxHz !== c.rx ? `, TX(${c.p25TxHz})` : ", TX") : ""})`;
+  if (c.mode === "DPMR" && !c.cps) {
+    const tx = c.p25TxHz && c.p25TxHz !== c.rx ? `, TX(${c.p25TxHz})` : ", TX";
+    const to = c.dpmrTo ? `, TO(${quote(dpmrIdWord(c.dpmrTo))})` : "";
+    return `DPMR_CHANNEL(${name}, ${c.rx}${c.dpmrCc === undefined ? "" : `, CC(${c.dpmrCc})`}${c.dmrTx ? tx + to : ""})`;
+  }
   return `CPS_CHANNEL(${name}, ${c.rx}, OPMODE_${c.mode})`;
 }
 
@@ -438,9 +467,9 @@ export function writeList(list: ChannelList): string {
   );
   section("TETRA location areas", list.areas.map((a) => `TETRA_LA(${a.la}, ${quote(a.name)})`));
   section(
-    "Privacy keys: DMR Basic Privacy (BP, Hytera HBP), the NXDN scrambler and TETRA TEA; a channel name, or none for every channel",
+    "Privacy keys: DMR Basic Privacy (BP, Hytera HBP), the NXDN and dPMR scramblers and TETRA TEA; a channel name, or none for every channel",
     list.keys.map((k) => {
-      const scheme = k.alg === "AES256" || k.alg === "HBP" ? k.alg : k.mode === "DMR" ? "BP" : k.mode === "NXDN" ? "SCRAMBLER" : (k.alg ?? "TEA1");
+      const scheme = k.alg === "AES256" || k.alg === "HBP" ? k.alg : k.mode === "DMR" ? "BP" : k.mode === "NXDN" || k.mode === "DPMR" ? "SCRAMBLER" : (k.alg ?? "TEA1");
       return `KEY(${k.mode}, ${scheme}, ${k.keyId}, ${k.key}${k.channel ? `, ${quote(k.channel)}` : ""})`;
     }),
   );
@@ -477,6 +506,9 @@ const BW_25 = 1;
 const RX_ONLY = 0x01;
 const CONTROL = 0x02;
 const TRAFFIC = 0x04;
+const NXDN96 = 0x08;
+const NXDN96_TX = 0x10;
+const DPMR_TX = 0x10;
 const TONE_ON = 0x80;
 const RX_DCS = 0x01;
 const TX_DCS = 0x02;
@@ -553,7 +585,8 @@ export function readImage(data: Uint8Array): ChannelList {
       c.rxTone = toneOf(u8(at + 15), !!(tf & RX_DCS), !!(tf & RX_DCS_INV));
       c.txTone = toneOf(u8(at + 16), !!(tf & TX_DCS), !!(tf & TX_DCS_INV));
     } else if (mode === "DMR" || mode === "NXDN" || mode === "P25" || mode === "DSTAR" || mode === "YSF") {
-      if ((mode === "P25" ? bw & 1 : bw) === BW_25) c.cps = true;
+      if (mode === "NXDN" && flags & NXDN96) c.nxdn96 = true;
+      if ((mode === "P25" ? bw & 1 : bw) === BW_25 && !c.nxdn96) c.cps = true;
       else {
         c.width = mode === "DMR" ? 25000 : 12500;
         if (mode === "NXDN") c.trunk = flags & CONTROL ? "CC" : flags & TRAFFIC ? "TRUNK" : "";
@@ -563,7 +596,8 @@ export function readImage(data: Uint8Array): ChannelList {
         if (mode === "DMR" && ((u8(at + 15) >> 5) & 3) !== 0) c.dmrRs = (u8(at + 15) >> 5) & 3;
         // DMR: the timeslot sent in the transmit tone byte
         if (mode === "DMR" && (u8(at + 16) === 1 || u8(at + 16) === 2)) c.dmrTs = u8(at + 16);
-        c.dmrTx = !(flags & RX_ONLY);
+        // An NXDN96 channel that transmits keeps RX_ONLY, for older firmware
+        c.dmrTx = c.nxdn96 ? !!(flags & NXDN96_TX) : !(flags & RX_ONLY);
         if (mode === "P25" && c.dmrTx) {
           // Its own talkgroup (tone bytes) and radio ID (tone flags, spare bytes)
           c.p25Tg = u8(at + 15) | (u8(at + 16) << 8);
@@ -576,6 +610,16 @@ export function readImage(data: Uint8Array): ChannelList {
           const v = (bw >> 1) | ((flags >> 3) << 7);
           if (v) c.p25Nac = v - 1;
         }
+      }
+    } else if (mode === "DPMR" && bw !== BW_25) {
+      // The channel code + 1 in the receive tone byte
+      c.width = 12500;
+      if (u8(at + 15) >= 1 && u8(at + 15) <= 64) c.dpmrCc = u8(at + 15) - 1;
+      // RX_ONLY is always set; the ID called in the tone flags and spare bytes
+      c.dmrTx = !!(flags & DPMR_TX);
+      if (c.dmrTx) {
+        c.dpmrTo = tf | (u16(at + 18) << 8);
+        if (tx !== rx) c.p25TxHz = tx;
       }
     } else c.cps = true;
     list.channels.push(c);
@@ -673,7 +717,7 @@ export function readImage(data: Uint8Array): ChannelList {
     const ch = u16(r);
     const proto = u8(r + 2);
     const alg = u8(r + 3);
-    const mode = proto === 0 ? "DMR" : proto === 1 ? "NXDN" : proto === 2 ? "P25" : "TETRA";
+    const mode = proto === 0 ? "DMR" : proto === 1 ? "NXDN" : proto === 2 ? "P25" : proto === 4 ? "DPMR" : "TETRA";
     const channel = ch === 0xffff ? "" : (list.channels[ch]?.name ?? "");
     const k = `${mode},${u8(r + 4)},${channel}`;
     if (seen.has(k)) continue;

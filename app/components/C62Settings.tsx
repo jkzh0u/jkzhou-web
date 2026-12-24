@@ -4,6 +4,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/app/components/ui/button";
 import { Switch } from "@/app/components/ui/switch";
+import { dpmrIdWord, dpmrParseId } from "@/lib/c62/dpmrId";
 
 // The radio's settings menus, over the PC link (Super62
 // platform/targets/c62/pclink_settings_c62.c): the radio sends every
@@ -18,6 +19,8 @@ type Setting =
   | { key: string; label: string; kind: "number"; min: number; max: number; hint?: string }
   // a frequency: typed in MHz, sent to the radio in Hz (0: empty)
   | { key: string; label: string; kind: "mhz"; hint?: string }
+  // a dPMR ID: typed as it is dialled, sent to the radio as its 24 bits (0: empty)
+  | { key: string; label: string; kind: "dpmr"; own?: boolean; hint?: string }
   | { key: string; label: string; kind: "text"; max: number; upper?: boolean };
 
 const range = (from: number, to: number, label: (v: number) => string): Option[] =>
@@ -28,9 +31,11 @@ const timers: Option[] = TIMERS.map((t, i) => [i, t]);
 const ROGER = ["off", "classic", "single", "double", "chirp", "bloop", "Morse K", "sweep", "Moto MDC"];
 const PERMIT = ["off", "beep", "double", "Motorola", "triple", "melody", "chime"];
 const VOX_DELAYS = ["0.5 s", "1 s", "1.5 s", "2 s", "3 s"];
+/** Voice scrambler codes 1 to 10: the BK4819 inversion frequency, Hz */
+const SCRAMBLER_HZ = [2560, 2658, 2757, 2855, 2954, 3052, 3151, 3249, 3347, 3446];
 /** The programmable keys' actions (enum p2Key in settings.h) */
 const keyActions: Option[] = [
-  "replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing", "torch", "tg hold", "dual-watch a/b", "step size", "zones", "keep freq", "chan/vfo",
+  "replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing", "torch", "tg hold", "dual-watch a/b", "step size", "zones", "keep freq", "chan/vfo", "tetra finder", "tone scan",
 ].map((n, i): Option => [i, n]);
 
 const vox = range(0, 10, (v) => (v === 0 ? "off" : String(v)));
@@ -67,6 +72,7 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "pon", label: "P25 mode", kind: "on" },
       { key: "son", label: "D-STAR mode", kind: "on" },
       { key: "yon", label: "YSF mode", kind: "on" },
+      { key: "ron", label: "dPMR mode", kind: "on" },
     ],
   },
   {
@@ -82,6 +88,8 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "kbeep", label: "key beep", kind: "on" },
       { key: "tp", label: "talk permit", kind: "options", options: PERMIT.map((p, i): Option => [i, p]) },
       { key: "rog", label: "roger beep", kind: "options", options: ROGER.map((r, i): Option => [i, r]) },
+      { key: "scr", label: "scrambler", kind: "options", options: [[0, "off"], ...SCRAMBLER_HZ.map((h, i): Option => [i + 1, `${i + 1}: ${h} Hz`])] },
+      { key: "vsc", label: "voice squelch", kind: "on" },
     ],
   },
   {
@@ -158,8 +166,12 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "tafc", label: "frequency correction", kind: "on" },
       { key: "tfrq", label: "show freq (off: in vfo only, on: always)", kind: "on" },
       { key: "tcc", label: "cell country", kind: "on" },
-      { key: "tcn", label: "cell network", kind: "on" },
+      { key: "tcn", label: "cell network", kind: "options", options: [[0, "auto"], [1, "mnc only"], [2, "off"]] },
       { key: "tcl", label: "cell LA", kind: "on" },
+      { key: "tauto", label: "auto find", kind: "on" },
+      { key: "tspan", label: "find span (nearby and auto find)", kind: "options", options: [[1, "+-2 MHz"], [0, "+-5 MHz"], [2, "+-10 MHz"]] },
+      { key: "thlo", label: "finder: scan range from", kind: "mhz", hint: "MHz, 18 to 600, empty: auto" },
+      { key: "thhi", label: "finder: scan range to", kind: "mhz", hint: "MHz, 18 to 600, empty: auto" },
     ],
   },
   {
@@ -177,6 +189,7 @@ const GROUPS: { title: string; items: Setting[] }[] = [
   {
     title: "NXDN",
     items: [
+      { key: "nrate", label: "VFO rate", kind: "options", options: [[0, "NXDN48"], [1, "NXDN96"]] },
       { key: "nran", label: "RAN", kind: "options", options: [[0, "any"], ...range(1, 64, (v) => String(v - 1))] },
       { key: "nfol", label: "follow calls", kind: "on" },
       { key: "nhide", label: "hide encrypted", kind: "on" },
@@ -198,6 +211,15 @@ const GROUPS: { title: string; items: Setting[] }[] = [
     ],
   },
   {
+    title: "dPMR",
+    items: [
+      { key: "rcc", label: "channel code", kind: "options", options: [[0, "any"], ...range(1, 64, (v) => String(v - 1))] },
+      { key: "rtxcc", label: "TX code", kind: "options", options: [[0, "auto (from the frequency)"], ...range(1, 64, (v) => String(v - 1))] },
+      { key: "rtxto", label: "called ID", kind: "dpmr", hint: "123456*: a talkgroup, *******: everyone, empty: 000000*" },
+      { key: "rtxid", label: "own ID", kind: "dpmr", own: true, hint: "seven digits, empty: 0000001" },
+    ],
+  },
+  {
     title: "accessibility",
     items: [
       { key: "latch", label: "macro latch", kind: "on" },
@@ -215,6 +237,7 @@ const INPUT =
 function valid(s: Setting, v: string) {
   if (s.kind === "number") return v !== "" && Number(v) >= s.min && Number(v) <= s.max;
   if (s.kind === "mhz") return /^\d+$/.test(v) && Number(v) <= 999999999;
+  if (s.kind === "dpmr") return /^\d+$/.test(v) && Number(v) <= 0xffffff;
   if (s.kind === "text") return v.length <= s.max && (s.key !== "call" || v.length > 0);
   return true;
 }
@@ -258,6 +281,41 @@ function MhzInput({
         const t = e.target.value.replace(/[^\d.]/g, "");
         setText(t);
         onHz(mhzToHz(t));
+      }}
+      aria-invalid={bad || undefined}
+      className={className}
+    />
+  );
+}
+
+/** A dPMR ID box: keeps what's typed while the radio gets the ID's 24 bits */
+function DpmrInput({
+  id,
+  own,
+  disabled,
+  bad,
+  className,
+  onId,
+}: {
+  id: string;
+  own?: boolean;
+  disabled: boolean;
+  bad: boolean;
+  className: string;
+  onId: (id: string) => void;
+}) {
+  const [text, setText] = useState(() => (Number(id) ? dpmrIdWord(Number(id)) : ""));
+  return (
+    <input
+      value={text}
+      disabled={disabled}
+      maxLength={7}
+      placeholder="—"
+      onChange={(e) => {
+        const t = e.target.value.toUpperCase().replace(/[^0-9A-F*#]/g, "");
+        setText(t);
+        // Not an ID: something valid() turns down
+        onId(t === "" ? "0" : String(dpmrParseId(t, own) || "?"));
       }}
       aria-invalid={bad || undefined}
       className={className}
@@ -352,6 +410,18 @@ export default function C62Settings({
           className={cn(INPUT, "font-mono aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20")}
         />
       );
+    if (s.kind === "dpmr")
+      return (
+        <DpmrInput
+          key={values[s.key]}
+          id={value}
+          own={s.own}
+          disabled={busy}
+          bad={bad}
+          onId={(id) => edit(s.key, id)}
+          className={cn(INPUT, "font-mono aria-invalid:border-destructive aria-invalid:ring-2 aria-invalid:ring-destructive/20")}
+        />
+      );
     if (s.kind === "options")
       return (
         <select value={value} disabled={busy} onChange={(e) => edit(s.key, e.target.value)} className={INPUT}>
@@ -407,7 +477,7 @@ export default function C62Settings({
                 <label key={s.key} className={`flex items-center gap-4 px-5 py-3 ${s.key in changes ? "bg-sky-500/5" : ""}`}>
                   <span className="min-w-0 flex-1">
                     <span className={s.key in changes ? "text-sky-200" : "text-foreground"}>{s.label}</span>
-                    {(s.kind === "number" || s.kind === "mhz") && s.hint && <span className="ml-2 text-xs text-muted-foreground/60">{s.hint}</span>}
+                    {(s.kind === "number" || s.kind === "mhz" || s.kind === "dpmr") && s.hint && <span className="ml-2 text-xs text-muted-foreground/60">{s.hint}</span>}
                     {s.key in changes && <span className="ml-2 text-xs text-sky-400">changed</span>}
                     {s.key in pending && <span className="ml-2 text-xs text-amber-300">saving</span>}
                   </span>

@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type ReactNode } from "react";
 import { Copy, GripVertical, KeyRound, Plus, Search, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN } from "./C62Ui";
+import { dpmrIdWord, dpmrParseId } from "@/lib/c62/dpmrId";
 import { MODES, formatMhz, newChannel, parseMhz, parseTone, toneName, type Channel, type ChannelList, type Mode, type PrivacyKey } from "@/lib/c62/chlistModel";
 
 /* The channels tab: a compact list, one line a channel, and a panel that
@@ -23,9 +24,10 @@ const MODE_COLOUR: Record<Mode, string> = {
   P25: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
   DSTAR: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
   YSF: "bg-lime-500/15 text-lime-300 border-lime-500/30",
+  DPMR: "bg-orange-500/15 text-orange-300 border-orange-500/30",
 };
-const modeName = (m: Mode) => (m === "DSTAR" ? "D-STAR" : m);
-const NARROW: Mode[] = ["NXDN", "P25", "DSTAR", "YSF"];
+const modeName = (m: Mode) => (m === "DSTAR" ? "D-STAR" : m === "DPMR" ? "dPMR" : m);
+const NARROW: Mode[] = ["NXDN", "P25", "DSTAR", "YSF", "DPMR"];
 const DIGITAL_TX: Mode[] = ["DMR", "NXDN", "P25", "DSTAR", "YSF"];
 
 function ModeBadge({ mode }: { mode: Mode }) {
@@ -120,7 +122,7 @@ function Check({ checked, onChange, children }: { checked: boolean; onChange: (v
 
 /** The keys that serve a channel: its own (by name), its group's (name*), every channel's */
 export function keysFor(c: Channel, keys: PrivacyKey[]) {
-  if (c.mode !== "DMR" && c.mode !== "NXDN") return [];
+  if (c.mode !== "DMR" && c.mode !== "NXDN" && c.mode !== "DPMR") return [];
   return keys
     .map((k, i) => ({ k, i }))
     .filter(({ k }) => k.mode === c.mode && (k.channel === "" || k.channel === c.name || (k.channel.endsWith("*") && c.name.startsWith(k.channel.slice(0, -1)))));
@@ -153,6 +155,7 @@ function summary(c: Channel, keyed: boolean): string {
     if (c.rxTone || c.txTone) bits.push(c.rxTone === c.txTone ? toneName(c.rxTone) : `${toneName(c.rxTone) || "–"}/${toneName(c.txTone) || "–"}`);
   } else if (DIGITAL_TX.includes(c.mode)) {
     bits.push(c.dmrTx ? "tx" : "rx only");
+    if (c.mode === "NXDN" && c.nxdn96) bits.push("NXDN96");
     if (c.mode === "NXDN" && c.trunk) bits.push(c.trunk === "CC" ? "control" : "traffic");
     if (c.mode === "P25") {
       if (c.p25Nac !== undefined) bits.push(`NAC ${c.p25Nac.toString(16).toUpperCase()}`);
@@ -164,6 +167,11 @@ function summary(c: Channel, keyed: boolean): string {
     if (c.mode === "DMR" && c.dmrRs !== undefined) bits.push(`RS${c.dmrRs === 3 ? "both" : c.dmrRs}`);
     if (c.mode === "DMR" && c.dmrTs !== undefined) bits.push(`TS${c.dmrTs}`);
     if (c.mode === "DMR" && c.key) bits.push("EP");
+  } else if (c.mode === "DPMR") {
+    bits.push(c.dmrTx ? "tx" : "rx only");
+    if (c.dpmrCc !== undefined) bits.push(`CC${c.dpmrCc}`);
+    if (c.dmrTx && c.p25TxHz) bits.push(`tx ${formatMhz(c.p25TxHz)}`);
+    if (c.dmrTx && c.dpmrTo) bits.push(`to ${dpmrIdWord(c.dpmrTo)}`);
   }
   if (keyed) bits.push("key");
   if (c.zone) bits.push(`zone ${c.zone}`);
@@ -595,6 +603,19 @@ function ChannelPanel({
       )}
 
       {c.mode === "NXDN" && (
+        <Field label="rate">
+          <select
+            value={c.nxdn96 ? "96" : "48"}
+            onChange={(e) => set(e.target.value === "96" ? { nxdn96: true, cps: false } : { nxdn96: undefined })}
+            className={SELECT}
+          >
+            <option value="48">NXDN48, 4800 bit/s</option>
+            <option value="96">NXDN96, 9600 bit/s</option>
+          </select>
+        </Field>
+      )}
+
+      {c.mode === "NXDN" && (
         <Field label="trunked system" hint="control channels are roamed between; traffic channels are where the calls go">
           <select value={c.trunk} onChange={(e) => set({ trunk: e.target.value as Channel["trunk"], ...(e.target.value ? { dmrTx: false } : {}) })} className={SELECT}>
             <option value="">no, a plain channel</option>
@@ -687,9 +708,49 @@ function ChannelPanel({
         </Field>
       )}
 
+      {c.mode === "DPMR" && (
+        <Field label="channel code" hint="received only on this channel, and sent; settings: Settings › dPMR's">
+          <select
+            value={c.dpmrCc ?? ""}
+            onChange={(e) => set({ dpmrCc: e.target.value === "" ? undefined : Number(e.target.value), cps: false })}
+            className={SELECT}
+          >
+            <option value="">settings</option>
+            {Array.from({ length: 64 }, (_, i) => (
+              <option key={i} value={i}>
+                CC {i}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+
+      {c.mode === "DPMR" && (
+        <Check checked={c.dmrTx} onChange={(v) => set({ dmrTx: v, cps: false })}>
+          transmit
+        </Check>
+      )}
+
+      {c.mode === "DPMR" && c.dmrTx && (
+        <>
+          <Field label="transmit MHz" hint="a repeater's input; empty: simplex">
+            <NumberField value={c.p25TxHz ?? 0} format={formatMhz} parse={parseMhz} onChange={(p25TxHz) => set({ p25TxHz })} placeholder="simplex" />
+          </Field>
+          <Field label="called ID" hint="seven digits, * at the end for a talkgroup (123456*), ******* for everyone; empty: Settings › dPMR's">
+            <NumberField
+              value={c.dpmrTo ?? 0}
+              format={(v) => (v ? dpmrIdWord(v) : "")}
+              parse={(t) => (t.trim() ? dpmrParseId(t) || null : 0)}
+              onChange={(dpmrTo) => set({ dpmrTo })}
+              placeholder="settings"
+            />
+          </Field>
+        </>
+      )}
+
       </PanelGroup>
 
-      {(c.mode === "DMR" || c.mode === "NXDN") && (
+      {(c.mode === "DMR" || c.mode === "NXDN" || c.mode === "DPMR") && (
         <PanelGroup title="privacy">
           {c.mode === "DMR" && (
             <Field label="enhanced privacy key (hex)" error={errs.key} hint="encrypts and decrypts this channel's calls (RC4); empty: none">
@@ -723,10 +784,12 @@ function PanelGroup({ title, children }: { title: string; children: ReactNode })
 function KeysBox({ c, keys, setKeys }: { c: Channel; keys: PrivacyKey[]; setKeys: (k: PrivacyKey[]) => void }) {
   const serving = keysFor(c, keys);
   const dmr = c.mode === "DMR";
+  // dPMR's scrambler sends no key ID, as Basic Privacy
+  const noId = dmr || c.mode === "DPMR";
   const [keyId, setKeyId] = useState(1);
   const [key, setKey] = useState(0);
   const okKey = dmr ? key >= 1 && key <= 255 : key >= 1 && key <= 32767;
-  const clash = keys.some((k) => k.mode === c.mode && k.channel === c.name && (dmr || k.keyId === keyId));
+  const clash = keys.some((k) => k.mode === c.mode && k.channel === c.name && (noId || k.keyId === keyId));
 
   return (
     <div className="space-y-2 rounded-md border border-amber-500/20 bg-amber-500/5 p-3">
@@ -738,7 +801,7 @@ function KeysBox({ c, keys, setKeys }: { c: Channel; keys: PrivacyKey[]; setKeys
         <ul className="space-y-1 text-xs">
           {serving.map(({ k, i }) => (
             <li key={i} className="flex items-center gap-2">
-              <span className="font-mono">{dmr ? `key ${k.key}` : `ID ${k.keyId} · key ${k.key}`}</span>
+              <span className="font-mono">{noId ? `key ${k.key}` : `ID ${k.keyId} · key ${k.key}`}</span>
               <span className="text-muted-foreground">{k.channel === "" ? "every channel" : k.channel === c.name ? "this channel" : k.channel}</span>
               {k.channel === c.name && (
                 <button type="button" className="ml-auto cursor-pointer text-muted-foreground hover:text-foreground" onClick={() => setKeys(keys.filter((_, j) => j !== i))} aria-label="remove key">
@@ -753,7 +816,7 @@ function KeysBox({ c, keys, setKeys }: { c: Channel; keys: PrivacyKey[]; setKeys
       )}
       {c.name ? (
         <div className="flex items-end gap-2">
-          {!dmr && (
+          {!noId && (
             <Field label="key ID">
               <NumberField value={keyId} format={String} parse={int(255)} onChange={setKeyId} />
             </Field>
@@ -767,7 +830,7 @@ function KeysBox({ c, keys, setKeys }: { c: Channel; keys: PrivacyKey[]; setKeys
             disabled={!okKey || clash}
             title={clash ? "this channel has that key already" : undefined}
             onClick={() => {
-              setKeys([...keys, { mode: c.mode as "DMR" | "NXDN", keyId: dmr ? 0 : keyId, key, channel: c.name }]);
+              setKeys([...keys, { mode: c.mode as "DMR" | "NXDN" | "DPMR", keyId: noId ? 0 : keyId, key, channel: c.name }]);
               setKey(0);
             }}
           >

@@ -1,8 +1,11 @@
 // The C62 channel list compiler, in the browser: a port of Super62's
 // scripts/chlist.py (GPL-3.0-or-later), the same entries and the same image
-// byte for byte. NXDN_CHANNEL, NXDN_ID, P25_CHANNEL, P25_TG, DSTAR_CHANNEL and YSF_CHANNEL
+// byte for byte. NXDN_CHANNEL, NXDN_ID, P25_CHANNEL, P25_TG, DSTAR_CHANNEL, YSF_CHANNEL
+// and DPMR_CHANNEL
 // entries are
 // left out unless asked for, as the released firmware has no NXDN or P25 mode.
+
+import { dpmrParseId } from "./dpmrId";
 
 export class ListError extends Error {}
 
@@ -18,6 +21,7 @@ const OPMODES: Record<string, number> = {
   OPMODE_P25: 6,
   OPMODE_DSTAR: 7,
   OPMODE_YSF: 8,
+  OPMODE_DPMR: 9,
 };
 const BW_12_5 = 0;
 const BW_25 = 1;
@@ -51,6 +55,12 @@ const CTCSS = [
 const RX_ONLY = 0x01;
 const CONTROL = 0x02; // NXDN_CHANNEL CC: a trunked system's control channel
 const TRAFFIC = 0x04; // NXDN_CHANNEL TRUNK: one of its traffic channels
+const NXDN96 = 0x08; // NXDN_CHANNEL NXDN96: 9600 bit/s, not NXDN48's 4800
+// NXDN_CHANNEL NXDN96, TX: transmits. RX_ONLY stays set, for firmware that
+// would send NXDN48 there
+const NXDN96_TX = 0x10;
+// DPMR_CHANNEL TX: transmits. RX_ONLY stays set, for firmware that can't
+const DPMR_TX = 0x10;
 const TF_ALARM = BigInt(1);
 const TF_SAVE = BigInt(0x80000000);
 const MAX_PRIORITY = 15;
@@ -71,6 +81,7 @@ const MACROS = [
   "P25_TG",
   "DSTAR_CHANNEL",
   "YSF_CHANNEL",
+  "DPMR_CHANNEL",
   "KEY",
   "ZONE",
 ];
@@ -97,10 +108,10 @@ const ZONE_HEADER_SIZE = 16;
 const MAX_ZONES = 64;
 const KEY_EVERY = 0xffff;
 /** enum keyringProto and enum keyringAlg (core/keyring.h) */
-const KEY_PROTOS: Record<string, number> = { DMR: 0, NXDN: 1, P25: 2, TETRA: 3 };
-const KEY_PROTO_MODES: Record<string, number> = { DMR: 2, NXDN: 5, P25: 6, TETRA: 4 };
+const KEY_PROTOS: Record<string, number> = { DMR: 0, NXDN: 1, P25: 2, TETRA: 3, DPMR: 4 };
+const KEY_PROTO_MODES: Record<string, number> = { DMR: 2, NXDN: 5, P25: 6, TETRA: 4, DPMR: 9 };
 const KEY_ALGS: Record<string, { code: number; proto: string | string[] }> = {
-  SCRAMBLER: { code: 1, proto: "NXDN" },
+  SCRAMBLER: { code: 1, proto: ["NXDN", "DPMR"] },
   BP: { code: 2, proto: "DMR" },
   TEA1: { code: 4, proto: "TETRA" },
   TEA2: { code: 5, proto: "TETRA" },
@@ -386,6 +397,7 @@ const WANT: Record<string, number> = {
   P25_TG: 2,
   DSTAR_CHANNEL: 2,
   YSF_CHANNEL: 2,
+  DPMR_CHANNEL: 2,
 };
 
 /** A P25 talkgroup's flags: P25_SKIP, P25_ENC, P25_PRIORITY(n), TF(ID),
@@ -569,6 +581,37 @@ function parse(text: string, nxdn: boolean): Parsed {
       all = [...all.slice(0, WANT[name]), ...rest];
       args = all;
     }
+    // dPMR channels: CC(n), the channel code, TX or TX(hz) and TO("ID"), each
+    // once, may come after the frequency
+    let dpmrCc: number | null = null;
+    let dpmrTx: number | null = null;
+    let dpmrTo: number | null = null;
+    if (name === "DPMR_CHANNEL") {
+      for (const a of all.slice(WANT[name])) {
+        const m = /^(CC|TX|TO)(?:\((.+)\))?$/.exec(a.trim());
+        const twice = m && (m[1] === "CC" ? dpmrCc : m[1] === "TX" ? dpmrTx : dpmrTo) !== null;
+        if (!m || twice || (m[2] === undefined && m[1] !== "TX"))
+          throw new ListError(`line ${line}: '${a.trim()}': CC(n), TX or TX(hz) and TO("ID") may follow a dPMR channel's frequency, once each`);
+        if (m[1] === "CC") {
+          dpmrCc = Number(num(m[2], line));
+          if (!(dpmrCc >= 0 && dpmrCc <= 63)) throw new ListError(`line ${line}: channel code ${dpmrCc}: 0 to 63`);
+        } else if (m[1] === "TO") {
+          dpmrTo = dpmrParseId(new TextDecoder().decode(str(m[2], line)));
+          if (!dpmrTo) throw new ListError(`line ${line}: dPMR ID ${m[2]}: seven digits, up to four * at their end, or # and six hex digits`);
+        } else dpmrTx = m[2] === undefined ? 0 : freqOf(m[2], line);
+      }
+      if (dpmrTo !== null && dpmrTx === null) throw new ListError(`line ${line}: TO("ID") needs TX`);
+      all = all.slice(0, WANT[name]);
+      args = all;
+    }
+    // NXDN channels: NXDN96 may come anywhere after the frequency
+    let nxdn96 = false;
+    if (name === "NXDN_CHANNEL") {
+      const rest = all.slice(WANT[name]).filter((a) => a.trim() !== "NXDN96");
+      nxdn96 = rest.length < all.length - WANT[name];
+      all = [...all.slice(0, WANT[name]), ...rest];
+      args = all;
+    }
     if ((name === "DMR_CHANNEL" || name === "NXDN_CHANNEL" || name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") && all.length === WANT[name] + 1) {
       txWord = all[all.length - 1].trim();
       const words = name === "NXDN_CHANNEL" ? ["TX", "RX_ONLY", "CC", "TRUNK"] : ["TX", "RX_ONLY"];
@@ -587,7 +630,7 @@ function parse(text: string, nxdn: boolean): Parsed {
       if (name === "P25_CHANNEL") out.skippedP25++;
       continue;
     }
-    if ((name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") && !nxdn) {
+    if ((name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL" || name === "DPMR_CHANNEL") && !nxdn) {
       if (args.length !== WANT[name]) throw new ListError(`line ${line}: ${name} takes ${WANT[name]} arguments`);
       out.skippedDv++;
       continue;
@@ -662,7 +705,8 @@ function parse(text: string, nxdn: boolean): Parsed {
     } else if (name === "NXDN_CHANNEL") {
       const freq = freqOf(args[1], line);
       const flags =
-        txWord === "TX" ? 0 : txWord === "CC" ? RX_ONLY | CONTROL : txWord === "TRUNK" ? RX_ONLY | TRAFFIC : RX_ONLY;
+        (txWord === "TX" ? 0 : txWord === "CC" ? RX_ONLY | CONTROL : txWord === "TRUNK" ? RX_ONLY | TRAFFIC : RX_ONLY) |
+        (nxdn96 ? NXDN96 | (txWord === "TX" ? RX_ONLY | NXDN96_TX : 0) : 0);
       out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_NXDN, bw: BW_12_5, flags, rxt: 0, txt: 0, tflags: 0 });
     } else if (name === "P25_CHANNEL") {
       const freq = freqOf(args[1], line);
@@ -688,6 +732,24 @@ function parse(text: string, nxdn: boolean): Parsed {
       const freq = freqOf(args[1], line);
       const mode = name === "DSTAR_CHANNEL" ? OPMODES.OPMODE_DSTAR : OPMODES.OPMODE_YSF;
       out.channels.push({ rx: freq, tx: dvTxHz || freq, name: str(args[0], line), mode, bw: BW_12_5, flags: txWord === "TX" ? 0 : RX_ONLY, rxt: 0, txt: 0, tflags: 0 });
+    } else if (name === "DPMR_CHANNEL") {
+      const freq = freqOf(args[1], line);
+      // The channel code + 1 in the receive tone byte, the ID called in the
+      // tone flags and the 2 spare bytes, 0 for none; RX_ONLY stays set on one
+      // that transmits, as every dPMR channel had it before
+      const to = dpmrTo ?? 0;
+      out.channels.push({
+        rx: freq,
+        tx: dpmrTx || freq,
+        name: str(args[0], line),
+        mode: OPMODES.OPMODE_DPMR,
+        bw: BW_12_5,
+        flags: RX_ONLY | (dpmrTx === null ? 0 : DPMR_TX),
+        rxt: dpmrCc === null ? 0 : dpmrCc + 1,
+        txt: 0,
+        tflags: to & 0xff,
+        ext: to >>> 8,
+      });
     } else if (name === "DMR_ID") {
       const ident = num(args[0], line);
       if (ident < BigInt(1) || ident >= BigInt(1) << BigInt(24)) throw new ListError(`line ${line}: DMR ID ${args[0]}: 1 to 16777215`);
@@ -760,6 +822,7 @@ function privacyKeys(
     if (alg === "SCRAMBLER") {
       const value = Number(num(args[3], line));
       if (!(keyId >= 0 && keyId <= 255)) throw new ListError(`line ${line}: key ID ${args[2]}: 0 to 255`);
+      if (proto === "DPMR" && keyId !== 0) throw new ListError(`line ${line}: dPMR's scrambler sends no key ID: use 0`);
       if (!(value >= 1 && value <= 32767)) throw new ListError(`line ${line}: scrambler key ${args[3]}: 1 to 32767`);
       key[0] = value & 0xff;
       key[1] = value >>> 8;
@@ -795,7 +858,7 @@ function privacyKeys(
       keyLen = 10;
     }
     // Released firmware has no NXDN mode: its keys go with its channels
-    if (proto === "NXDN" && !nxdn) continue;
+    if ((proto === "NXDN" || proto === "DPMR") && !nxdn) continue;
     let targets: number[];
     const pattern = args.length === 5;
     const prefix = isPattern(args);
@@ -1107,7 +1170,7 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
   if (image.length > MAX_IMAGE_SIZE)
     throw new ListError(`image of ${image.length} bytes: at most ${MAX_IMAGE_SIZE}`);
 
-  const names: Record<number, string> = { 1: "FM", 2: "DMR", 3: "M17", 4: "TETRA", 5: "NXDN", 6: "P25", 7: "D-STAR", 8: "YSF" };
+  const names: Record<number, string> = { 1: "FM", 2: "DMR", 3: "M17", 4: "TETRA", 5: "NXDN", 6: "P25", 7: "D-STAR", 8: "YSF", 9: "dPMR" };
   const modes: Record<string, number> = {};
   for (const c of p.channels) modes[names[c.mode]] = (modes[names[c.mode]] ?? 0) + 1;
   return {

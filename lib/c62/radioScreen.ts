@@ -3,6 +3,7 @@
 // ui_main.c and ui_modes.c. Fed from the PC link's status, info and settings
 // packets (pclink_c62.c); what the link doesn't carry is left out.
 
+import { DPMR_CALLED_DEFAULT, DPMR_OWN_DEFAULT, dpmrIdText, dpmrIsGroup, dpmrTxCode } from "./dpmrId";
 import { RADIO_FONTS } from "./radioFonts";
 
 export const SCREEN_W = 160;
@@ -354,7 +355,12 @@ function statusBar(g: Gfx, f: Frame, mode: string, charge: number, now: number, 
   // Middle: the mode always, then the note in what is left
   let x = pw + 4;
   let room = right - 4 - x;
-  const wm = g.width("u6", mode);
+  let wm = g.width("u6", mode);
+  // Next to a wide tag (NO TX), the battery at 100%
+  if (mode === "NXDN96" && wm > room + 3) {
+    mode = "N96";
+    wm = g.width("u6", mode);
+  }
   if (mode) {
     g.print(x, BAR_TEXT_Y, "u6", "left", BAR_TEXT, mode);
     x += wm + 5;
@@ -602,7 +608,10 @@ function power(st: Fields) {
 
 function stepText(st: Fields) {
   const step = n(st.st);
-  return step % 1000 === 0 ? `Step ${step / 1000}k` : `Step ${Math.floor(step / 1000)}.${pad(Math.floor((step % 1000) / 10), 2)}k`;
+  if (step % 1000 === 0) return `Step ${step / 1000}k`;
+  // freq_stepKhz() in the firmware: 6.25, 7.50, 3.125
+  const frac = step % 10 === 0 ? pad(Math.floor((step % 1000) / 10), 2) : pad(step % 1000, 3);
+  return `Step ${Math.floor(step / 1000)}.${frac}k`;
 }
 
 /** _ui_mdIdleSmall(): under the name its frequency, under the VFO the step */
@@ -631,6 +640,10 @@ function detail(g: Gfx, y: number, d: ScreenData) {
   } else if (st.m === "N") {
     const ran = n(set?.ntxran);
     t = ro ? "RX only" : `RAN ${ran ? ran - 1 : 1}  TG ${n(set?.ntxtg) || 1}  ID ${n(set?.ntxid) || 1}`;
+  } else if (st.m === "R") {
+    // Radios that can't transmit dPMR send no ro
+    const p = dpmrTx(d);
+    t = ro || st.ro === undefined ? "RX only" : `CC ${p.code}  ${p.dst}`;
   } else if (st.m === "P") {
     t = ro ? "RX only" : `TG ${n(set?.ptxtg) || 1}  ID ${n(set?.ptxid) || 1}`;
   }
@@ -943,6 +956,16 @@ function drawDmr(g: Gfx, d: ScreenData, f: Frame) {
   digitalMeter(f, st);
 }
 
+/** nxdnStatus_locationText(): a Location ID (hex in "loc") as "Sys 16  Site 714", "Cat 1" first if not 0 */
+function nxdnSite(g: Gfx, y: number, st: Fields): boolean {
+  const loc = parseInt(st.loc ?? "0", 16) || 0;
+  if (st.cch !== "1" || loc === 0) return false;
+  const cat = (loc >> 22) & 3;
+  const text = `${cat ? `Cat ${cat}  ` : ""}Sys ${(loc >> 12) & 0x3ff}  Site ${loc & 0xfff}`;
+  g.print(PAD, y + 13, "u6", "left", PLACE, text);
+  return true;
+}
+
 /** _ui_drawNxdnMain() */
 function drawNxdn(g: Gfx, d: ScreenData, f: Frame) {
   const st = d.st;
@@ -967,8 +990,14 @@ function drawNxdn(g: Gfx, d: ScreenData, f: Frame) {
   // Roaming: looking for the strongest site, or on another site's channel (no cn)
   if (st.srch === "1") raise(f, 3);
   if (st.srch === "1") smallLine(g, SMALL_Y + bodyOff(), YELLOW, "Searching sites");
-  else if (memory && st.cch === "1" && st.cn === undefined) smallLine(g, SMALL_Y + bodyOff(), MUTED, `Roamed  ${mhz5(hz)}`);
-  else if (!locked) { idleSmall(g, SMALL_Y + bodyOff(), d); detail(g, SMALL_Y + bodyOff(), d); }
+  else if (memory && st.cch === "1" && st.cn === undefined) {
+    smallLine(g, SMALL_Y + bodyOff(), MUTED, `Roamed  ${mhz5(hz)}`);
+    nxdnSite(g, SMALL_Y + bodyOff(), st);
+  } else if (!locked) {
+    idleSmall(g, SMALL_Y + bodyOff(), d);
+    // A control channel heard: its system and site, instead of "RX only"
+    if (!nxdnSite(g, SMALL_Y + bodyOff(), st)) detail(g, SMALL_Y + bodyOff(), d);
+  }
   digitalMeter(f, st);
 }
 
@@ -1094,6 +1123,72 @@ function drawDv(g: Gfx, d: ScreenData, f: Frame) {
   if (memory) bigLine(g, BIG_Y + bodyOff(), "u16", 0, null, WHITE, st.ch || "", WHITE);
   else bigFreq(g, BIG_Y + bodyOff(), hz, WHITE);
   if (!locked) { idleSmall(g, SMALL_Y + bodyOff(), d); detail(g, SMALL_Y + bodyOff(), d); }
+  digitalMeter(f, st);
+}
+
+/** Who dPMR calls, as whom and with which channel code: the settings', or their defaults */
+function dpmrTx(d: ScreenData) {
+  const to = n(d.set?.rtxto) || DPMR_CALLED_DEFAULT;
+  return {
+    dst: `${dpmrIsGroup(to) ? "TG" : "To"} ${dpmrIdText(to)}`,
+    own: "ID " + dpmrIdText(n(d.set?.rtxid) || DPMR_OWN_DEFAULT),
+    code: dpmrTxCode(n(d.set?.rtxcc), n(d.st.txf) || n(d.st.f), to),
+  };
+}
+
+/** _ui_drawDpmrMain(): dPMR (R) calls, as NXDN's; the IDs come as the screen shows them ("TG 12345**") */
+function drawDpmr(g: Gfx, d: ScreenData, f: Frame) {
+  const st = d.st;
+  const memory = st.vm === "1";
+  if (st.tx === "1") {
+    // _ui_drawDpmrTx()
+    const p = dpmrTx(d);
+    callCard(g, {
+      // Its key is only for receiving
+      label: memory && st.key === "1" ? "TX NOT SCRAMBLED" : "TRANSMITTING",
+      labelColor: memory && st.key === "1" ? WARN : TX,
+      state: null,
+      stateColor: TX,
+      dst: p.dst,
+      dstColor: TX,
+      src: p.own,
+      place: `${memory ? (st.ch || "").slice(0, 16) : mhz5(n(st.txf) || n(st.f))}  CC ${p.code}`,
+    });
+    meter(f, "PWR", 0, "MIC", 0, true);
+    return;
+  }
+  if (st.shw === "1") {
+    const late = st.late === "1" ? "  late" : "";
+    const emergency = st.emg === "1";
+    const group = st.g === "1";
+    raise(f, 2);
+    const c: Card = {
+      label: cardLabel(emergency, st.dstn !== undefined, group),
+      labelColor: emergency ? TX : group ? GROUP : HEARD,
+      state: null,
+      stateColor: MUTED,
+      dst: st.dstn || "Voice",
+      dstColor: emergency ? TX : WHITE,
+      name: undefined,
+      src: st.ta || null,
+      place: st.pcc !== undefined ? `CC ${st.pcc}${late}` : `dPMR${late}`,
+    };
+    // Why it is not heard: "Scrambled", "Wrong key", "No codec", "Data"
+    cardState(c, st.msg || null, st.call === "1", n(st.ca) + d.stAge);
+    c.lock = st.enc === "1";
+    callCard(g, c);
+    digitalMeter(f, st);
+    return;
+  }
+  const locked = st.lock === "1";
+  const cc = n(d.set?.rcc);
+  header(g, d, f, cc ? `CC ${cc - 1}` : "");
+  heardLine(g, d, "", d.lastHeard ? [] : [[locked ? "Carrier" : "No calls yet", MUTED]]);
+  const hz = n(st.f);
+  if (memory) bigLine(g, BIG_Y + bodyOff(), "u16", 0, null, WHITE, st.ch || "", WHITE);
+  else bigFreq(g, BIG_Y + bodyOff(), hz, WHITE);
+  idleSmall(g, SMALL_Y + bodyOff(), d);
+  detail(g, SMALL_Y + bodyOff(), d);
   digitalMeter(f, st);
 }
 
@@ -1225,19 +1320,21 @@ const TETRA_COUNTRY_ABBR: Record<string, string> = {
   "Australia": "AUST",
 };
 /** The network: its country (short when long) and network code, else the two codes (_ui_tetraNetText() in the firmware) */
-function tetraNetText(mcc: number, mnc: number): string {
+function tetraNetText(mcc: number, mnc: number, hide = 0): string {
+  if (hide & 8) return String(mnc);
   const c = tetraCountryShort(mcc);
   return c ? `${c} ${mnc}` : `${mcc}-${mnc}`;
 }
 
-/** The cell line text (tetraHunt_cellText() in the firmware): country, network, location area, each left out by its hide bit (1 country, 2 network, 4 LA); all hidden shows the LA */
+/** The cell line text (tetraHunt_cellText() in the firmware): country, network, location area, each left out by its hide bit (1 country, 2 network, 4 LA); bit 8: the network as its code alone, no country; all hidden shows the LA */
 function tetraCellText(mcc: number, mnc: number, la: number | string, hide: number): string {
   const h = (hide & 7) === 7 ? 3 : hide & 7;
   const country = tetraCountryShort(mcc);
-  const showCountry = !(h & 1) && country !== undefined;
+  const mncOnly = (hide & 8) !== 0 && !(h & 2);
+  const showCountry = !(h & 1) && country !== undefined && !mncOnly;
   const parts: string[] = [];
   if (showCountry) parts.push(country);
-  if (!(h & 2)) parts.push(showCountry ? String(mnc) : `${mcc}-${mnc}`);
+  if (!(h & 2)) parts.push(showCountry || mncOnly ? String(mnc) : `${mcc}-${mnc}`);
   if (!(h & 4)) parts.push(`LA ${la}`);
   return parts.join(" ");
 }
@@ -1253,7 +1350,7 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
   const col = (c: Color) => (alarm ? WHITE : c);
   const sync = st.sync === "1";
   const callShown = sync && st.call === "1";
-  const where = inf.dl ? inf.dln || tetraCellText(n(st.mcc), n(st.mnc), inf.la ?? "", n(st.tch)) : tetraNetText(n(st.mcc), n(st.mnc));
+  const where = inf.dl ? inf.dln || tetraCellText(n(st.mcc), n(st.mnc), inf.la ?? "", n(st.tch)) : tetraNetText(n(st.mcc), n(st.mnc), n(st.tch));
 
   if (callShown) {
     // Read from the left: the kind of call and how long it talks, the group
@@ -1263,8 +1360,10 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
     const prefix = group ? "G " : "";
     const hz = n(inf.fol) || n(st.f);
     const c: Card = {
-      label: st.alarm === "1" ? "ALARM CALL" : group ? "GROUP CALL" : "PRIVATE CALL",
-      labelColor: col(group ? GROUP : HEARD),
+      // Joined mid-call, the called party not heard yet: not claimed to be a
+      // group or a private call
+      label: st.alarm === "1" ? "ALARM CALL" : !st.dst ? "CALL" : group ? "GROUP CALL" : "PRIVATE CALL",
+      labelColor: col(!st.dst ? MUTED : group ? GROUP : HEARD),
       state: "Idle",
       stateColor: col(MUTED),
       dst: st.dst ? `${prefix}${st.dst}` : `${prefix}-`,
@@ -1304,7 +1403,7 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
     // hunting for a cell on frequencies nothing is known about
     tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, "hunting", WARN);
     call = false;
-    g.print(PAD, SMALL_Y + bodyOff(), "u8", "left", WARN, `${inf.hunta === "1" ? "all bands" : "nearby"} ${inf.hunt}%`);
+    g.print(PAD, SMALL_Y + bodyOff(), "u8", "left", WARN, `${inf.hunta === "2" ? "range" : inf.hunta === "1" ? "all bands" : "nearby"} ${inf.hunt}%`);
   } else if (!sync) {
     tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, searching ? "scanning" : "searching", searching ? WARN : MUTED);
     const text = st.ch ? fit(g, "u8", width, "", st.ch, "") : `${channel}${freq}`;
@@ -1315,7 +1414,7 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
     }
   } else {
     if (!inf.dl) {
-      tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, `${tetraNetText(n(st.mcc), n(st.mnc))} CC ${inf.cc ?? 0}`, WHITE);
+      tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, `${tetraNetText(n(st.mcc), n(st.mnc), n(st.tch))} CC ${inf.cc ?? 0}`, WHITE);
     } else {
       const moved = inf.mv !== undefined && n(inf.mv) + d.infAge < 5000;
       let text: string;
@@ -1354,7 +1453,7 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
     if (sync && inf.dl !== undefined) {
       const load = ["", "low", "med", "high"][n(st.load ?? inf.load)] ?? "";
       const nb = n(st.nb ?? inf.nb);
-      const seg = [...(showFreq ? [] : [tetraNetText(n(st.mcc), n(st.mnc))]), `CC ${inf.cc ?? 0}`, ...(load ? [load] : []), ...(nb ? [`${nb} nb`] : [])];
+      const seg = [...(showFreq ? [] : [tetraNetText(n(st.mcc), n(st.mnc), n(st.tch))]), `CC ${inf.cc ?? 0}`, ...(load ? [load] : []), ...(nb ? [`${nb} nb`] : [])];
       for (const s of seg) {
         const t = left ? `${left}  ${s}` : s;
         if (g.width("u6", t) > room) break;
@@ -1419,7 +1518,7 @@ export type ScreenData = {
 };
 
 
-const MODE_NAMES: Record<string, string> = { T: "TETRA", D: "DMR", N: "NXDN", P: "P25", M: "M17", S: "D-STAR", Y: "YSF" };
+const MODE_NAMES: Record<string, string> = { T: "TETRA", D: "DMR", N: "NXDN", P: "P25", M: "M17", S: "D-STAR", Y: "YSF", R: "dPMR" };
 
 /** _ui_drawMainTop(): the T mode's hold or filter, as the status bar's note */
 function tetraNote(d: ScreenData, f: Frame) {
@@ -1463,7 +1562,7 @@ function redLabel(d: ScreenData, f: Frame) {
   const own: Record<string, string | null> = {
     "0": "Replay", "1": "Monitor", "2": "Reverse", "3": st.m === "T" ? "Search" : "Scan",
     "4": "D-Watch", "5": "Power", "6": "Lock", "7": "Scope", "8": null, "9": "Torch",
-    "10": "Hold", "11": "A/B", "12": "Step", "13": "Zones", "14": "Keep f", "16": "Finder",
+    "10": "Hold", "11": "A/B", "12": "Step", "13": "Zones", "14": "Keep f", "16": "Finder", "17": "Tone",
   };
   if (st.rd in own) return own[st.rd];
   return st.vm === "1" ? "VFO" : "Memory";
@@ -1504,6 +1603,9 @@ export function drawScreen(g: Gfx, d: ScreenData) {
     case "Y":
       drawDv(g, d, f);
       break;
+    case "R":
+      drawDpmr(g, d, f);
+      break;
     case "M":
       drawM17(g, d, f);
       break;
@@ -1512,7 +1614,7 @@ export function drawScreen(g: Gfx, d: ScreenData) {
   }
   if (d.st.tx === "1") f.pill = 4;
   else if (d.st.ntx === "1") f.pill = 5;
-  statusBar(g, f, d.st.m === "F" && d.st.am === "1" ? "AM" : MODE_NAMES[d.st.m] ?? "FM", Math.min(100, n(d.inf.bat)), d.now, n(d.set?.bat ?? "0") & 3);
+  statusBar(g, f, d.st.m === "F" && d.st.am === "1" ? "AM" : d.st.m === "N" && d.st.n96 === "1" ? "NXDN96" : MODE_NAMES[d.st.m] ?? "FM", Math.min(100, n(d.inf.bat)), d.now, n(d.set?.bat ?? "0") & 3);
   footer(g, f.keysSet ? f.green : "Menu", f.keysSet ? f.red : redLabel(d, f));
   if (f.mic >= 0) {
     const w = 40, x = (SCREEN_W - w) >> 1;

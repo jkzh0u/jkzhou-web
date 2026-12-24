@@ -555,14 +555,14 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
       <Section title="keys" count={list.keys.length} open={list.keys.length > 0}>
         <p className="mb-3 max-w-3xl text-sm text-muted-foreground">
           keys for scrambled calls: DMR basic privacy (a key index, 1 to 255), the NXDN scrambler (1 to 32767, for the key
-          ID the calls send) and TETRA TEA (20 hex digits, 80 bits). DMR and P25 AES-256 (64 hex digits) encrypt your own
+          ID the calls send), the dPMR scrambler (1 to 32767, no key ID; not yet checked on a real call) and TETRA TEA (20 hex digits, 80 bits). DMR and P25 AES-256 (64 hex digits) encrypt your own
           transmissions for a radio holding the same key and key ID; the radio does not decode AES it receives. leave the
           channel empty for every channel and the vfo, name one, or end a name with * for every channel starting so, like a
           whole trunked system (GO*). a channel named exactly wins over a *. TETRA TEA and AES-256 work from 0.7.0, straight
           from the list. use keys you&apos;re entitled to, on your own systems.
         </p>
         <datalist id="c62-key-channels">
-          {[...new Set(list.channels.filter((c) => c.mode === "DMR" || c.mode === "NXDN" || c.mode === "P25" || c.mode === "TETRA").map((c) => c.name))].map(
+          {[...new Set(list.channels.filter((c) => c.mode === "DMR" || c.mode === "NXDN" || c.mode === "DPMR" || c.mode === "P25" || c.mode === "TETRA").map((c) => c.name))].map(
             (n) => (
               <option key={n} value={n} />
             ),
@@ -593,6 +593,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
                         else if (v === "P25-AES") setKey({ mode: "P25", alg: "AES256", keyId: 1, key: "" });
                         else if (v === "TETRA") setKey({ mode: "TETRA", alg: "TEA1", keyId: 0, key: "" });
                         else if (v === "NXDN") setKey({ mode: "NXDN", alg: undefined, keyId: 1, key: 0 });
+                        else if (v === "DPMR") setKey({ mode: "DPMR", alg: undefined, keyId: 0, key: 0 });
                         else setKey({ mode: "DMR", alg: undefined, keyId: 0, key: 0 });
                       }}
                       className={SELECT}
@@ -600,6 +601,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
                       <option value="DMR">DMR basic privacy</option>
                       <option value="DMR-HBP">DMR Hytera basic privacy</option>
                       <option value="NXDN">NXDN scrambler</option>
+                      <option value="DPMR">dPMR scrambler</option>
                       <option value="TETRA">TETRA TEA</option>
                       <option value="DMR-AES">DMR AES-256 (TX)</option>
                       <option value="P25-AES">P25 AES-256 (TX)</option>
@@ -615,7 +617,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
                         <option value="TEA3">TEA3</option>
                       </select>
                     ) : (
-                      <span className="inline-block pt-1.5 text-xs text-muted-foreground" title="basic privacy sends no key ID">
+                      <span className="inline-block pt-1.5 text-xs text-muted-foreground" title="these calls send no key ID">
                         none
                       </span>
                     )}
