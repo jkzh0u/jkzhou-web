@@ -374,6 +374,9 @@ function FilterCells({ row, set }: CellsProps<Filter, undefined>) {
   );
 }
 
+const isRadio = (t: Talkgroup) => t.flags.issi;
+const isGroup = (t: Talkgroup) => !t.flags.issi;
+
 function TalkgroupCells({ row, set, ctx: filters }: CellsProps<Talkgroup, Filter[]>) {
   return (
     <>
@@ -388,6 +391,18 @@ function TalkgroupCells({ row, set, ctx: filters }: CellsProps<Talkgroup, Filter
       </Cell>
       <Cell>
         <OptionsCell flags={row.flags} onChange={(flags) => set({ flags })} />
+      </Cell>
+      <Cell>
+        <select
+          value={row.flags.issi ? "issi" : "gssi"}
+          onChange={(e) => set({ flags: { ...row.flags, issi: e.target.value === "issi" } })}
+          title="moves it to the other page"
+          aria-label="type"
+          className={MINI}
+        >
+          <option value="gssi">talkgroup</option>
+          <option value="issi">radio</option>
+        </select>
       </Cell>
     </>
   );
@@ -531,7 +546,8 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
   const keys: Item = { id: "keys", label: "keys", count: list.keys.length };
   const tetra: Item[] = [
     { id: "filters", label: "filters", count: list.filters.length },
-    { id: "talkgroups", label: "talkgroups", count: list.talkgroups.length },
+    { id: "talkgroups", label: "talkgroups (GSSI)", count: list.talkgroups.filter((t) => !t.flags.issi).length },
+    { id: "radios", label: "radios (ISSI)", count: list.talkgroups.filter((t) => t.flags.issi).length },
     { id: "ranges", label: "ranges", count: list.ranges.length },
     { id: "areas", label: "location areas", count: list.areas.length },
   ];
@@ -780,20 +796,26 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
             jump={jump}
           />
         )}
-        {tab === "talkgroups" && (
+        {(tab === "talkgroups" || tab === "radios") && (
           <EditTable
-            title="TETRA talkgroups"
-            help="names by SSI. alarm calls beep and turn the screen red; higher priority calls take over."
+            key={tab}
+            title={tab === "radios" ? "TETRA radios" : "TETRA talkgroups"}
+            help={
+              tab === "radios"
+                ? "names of single radios, by ISSI. a call shows who is talking. needs 0.8.6 or newer: older firmware gives calls with these radios top priority."
+                : "names of talkgroups, by GSSI. alarm calls beep and turn the screen red; higher priority calls take over."
+            }
+            only={tab === "radios" ? isRadio : isGroup}
             rows={list.talkgroups}
             onRows={(rows) => set("talkgroups", rows)}
-            columns={[{ label: "SSI", className: "w-28" }, { label: "name", className: "w-48" }, { label: "filters" }, { label: "calls", className: "w-40" }]}
+            columns={[{ label: tab === "radios" ? "ISSI" : "GSSI", className: "w-28" }, { label: "name", className: "w-48" }, { label: "filters" }, { label: "calls", className: "w-40" }, { label: "type", className: "w-28" }]}
             Cells={TalkgroupCells}
             ctx={list.filters}
-            make={() => ({ ssi: 0, name: "", flags: noFlags() })}
+            make={() => ({ ssi: 0, name: "", flags: { ...noFlags(), issi: tab === "radios" } })}
             addLabel="add"
             searchText={(t) => `${t.ssi} ${t.name} ${filterNames(t.flags, list.filters)}`}
-            empty="no TETRA talkgroups yet."
-            minWidth="min-w-[40rem]"
+            empty={tab === "radios" ? "no TETRA radios yet. in a list made before, they are under talkgroups: set their type to radio." : "no TETRA talkgroups yet."}
+            minWidth="min-w-[46rem]"
             jump={jump}
           />
         )}

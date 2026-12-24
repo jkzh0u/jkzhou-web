@@ -481,6 +481,7 @@ export function EditTable<T extends object, C = undefined>({
   onSet,
   onRemove,
   paste,
+  only,
 }: {
   title: string;
   help: ReactNode;
@@ -504,6 +505,8 @@ export function EditTable<T extends object, C = undefined>({
   onRemove?: (index: number) => void;
   /** Its "paste a list" box */
   paste?: (close: () => void) => ReactNode;
+  /** Which of the rows this table is about; the others stay as they are */
+  only?: (row: T) => boolean;
 }) {
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(false);
@@ -561,7 +564,8 @@ export function EditTable<T extends object, C = undefined>({
 
   const q = query.trim().toLowerCase();
   const keep = (i: number) => i === editing || i === added?.index || i === jump?.index;
-  const matches = rows.map((_, i) => i).filter((i) => !q || i === editing || searchText(rows[i]).toLowerCase().includes(q));
+  const own = rows.map((_, i) => i).filter((i) => !only || only(rows[i]));
+  const matches = own.filter((i) => !q || i === editing || searchText(rows[i]).toLowerCase().includes(q));
   const shown = all ? matches : matches.filter((i, at) => at < FIRST_ROWS || keep(i));
 
   /** Enter goes a row down; in the last one it adds another */
@@ -596,17 +600,17 @@ export function EditTable<T extends object, C = undefined>({
       }
     >
       {pasting && paste?.(() => setPasting(false))}
-      {(rows.length > 10 || query) && (
+      {(own.length > 10 || query) && (
         <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2">
           <SearchBox value={query} onChange={setQuery} placeholder={`filter ${title.toLowerCase()}`} className="w-full sm:w-64" />
           {q && (
             <span className="font-mono text-xs text-muted-foreground">
-              {matches.length} of {rows.length}
+              {matches.length} of {own.length}
             </span>
           )}
         </div>
       )}
-      {rows.length === 0 ? (
+      {own.length === 0 ? (
         <p className="px-4 py-8 text-center text-sm text-muted-foreground">{empty}</p>
       ) : (
         <div className="overflow-x-auto">

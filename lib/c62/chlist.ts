@@ -64,6 +64,8 @@ const DPMR_TX = 0x10;
 const TF_ALARM = BigInt(1);
 const TF_SAVE = BigInt(0x80000000);
 const MAX_PRIORITY = 15;
+/** A radio (ISSI), not a talkgroup (GSSI): the bit above the priority */
+const TF_ISSI = BigInt(16) << BigInt(32);
 const SSI_MASK = 0xffffff;
 const TF_EVERY = BigInt(0x7ffffffe);
 const MACROS = [
@@ -239,8 +241,8 @@ function str(arg: string, line: number): Uint8Array {
 
 /**
  * An integer expression: numbers, OPMODE_x, TF(x), TF_EVERY, TF_ALARM,
- * TF_SAVE, TF_PRIORITY(n), with | + - * << and parentheses. TF_PRIORITY(n)
- * gives n << 32, above the 32-bit filter mask.
+ * TF_SAVE, TF_ISSI, TF_PRIORITY(n), with | + - * << and parentheses.
+ * TF_PRIORITY(n) gives n << 32, above the 32-bit filter mask.
  */
 function num(arg: string, line: number, filters?: Map<string, number>): bigint {
   let expr = arg.replace(/\bTF_PRIORITY\s*\(\s*(\w+)\s*\)/g, (_, p: string) => {
@@ -261,6 +263,7 @@ function num(arg: string, line: number, filters?: Map<string, number>): bigint {
     TF_EVERY,
     TF_ALARM,
     TF_SAVE,
+    TF_ISSI,
   };
   for (const [k, v] of Object.entries(OPMODES)) names[k] = BigInt(v);
 
@@ -1214,6 +1217,7 @@ export {
   OPMODES,
   TF_ALARM,
   TF_SAVE,
+  TF_ISSI,
   TF_EVERY,
   MAX_FILTERS,
   MAX_PRIORITY,

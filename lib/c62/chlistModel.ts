@@ -16,6 +16,7 @@ import {
   OPMODES,
   TF_ALARM,
   TF_EVERY,
+  TF_ISSI,
   TF_SAVE,
 } from "./chlist";
 import { dpmrIdWord, dpmrParseId } from "./dpmrId";
@@ -75,6 +76,8 @@ export type Flags = {
   save: boolean;
   /** 0 none, 1 to 15 */
   priority: number;
+  /** The SSI is a radio's (ISSI), not a talkgroup's (GSSI) */
+  issi: boolean;
 };
 
 export type Filter = { id: string; name: string };
@@ -139,7 +142,7 @@ export const newChannel = (mode: Mode = "FM"): Channel => ({
   trunk: "",
 });
 
-export const noFlags = (): Flags => ({ every: false, filters: [], alarm: false, save: false, priority: 0 });
+export const noFlags = (): Flags => ({ every: false, filters: [], alarm: false, save: false, priority: 0, issi: false });
 
 const MODE_OF: Record<number, Mode> = {
   [OPMODES.OPMODE_FM]: "FM",
@@ -198,7 +201,8 @@ function readFlags(v: bigint, filters: Filter[]): Flags {
     filters: every ? [] : filters.filter((_, i) => bits & (BigInt(1) << BigInt(i + 1))).map((f) => f.id),
     alarm: (mask & TF_ALARM) !== BigInt(0),
     save: (mask & TF_SAVE) !== BigInt(0),
-    priority: Number(v >> BigInt(32)),
+    priority: Number(v >> BigInt(32)) & MAX_PRIORITY,
+    issi: (v & TF_ISSI) !== BigInt(0),
   };
 }
 
@@ -390,6 +394,7 @@ function writeFlags(f: Flags, known: Set<string>): string {
   if (f.alarm) parts.push("TF_ALARM");
   if (f.save) parts.push("TF_SAVE");
   if (f.priority) parts.push(`TF_PRIORITY(${f.priority})`);
+  if (f.issi) parts.push("TF_ISSI");
   return parts.length ? parts.join(" | ") : "0";
 }
 
