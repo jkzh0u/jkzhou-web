@@ -376,6 +376,8 @@ export default function C62Listen() {
   const [modeAsked, setModeAsked] = useState<{ mode: string; at: number } | null>(null);
   /** The flasher's pages opened: they stay mounted, a write runs on */
   const [flashSeen, setFlashSeen] = useState<View[]>([]);
+  /** Below the page: the channel list's console goes here */
+  const [dock, setDock] = useState<HTMLElement | null>(null);
   /** Settings sent to the radio, until its settings packet answers */
   const [pendingSettings, setPendingSettings] = useState<Record<string, string>>({});
   /** Settings changed on the page, not saved yet: kept across views */
@@ -1626,6 +1628,8 @@ export default function C62Listen() {
 
   const goTo = (id: View) => {
     setView(id);
+    // The channel list has its console at the bottom: the player closes
+    if (id === "channels") stopReplay();
     // The flasher stays mounted once opened: leaving its view mid-write
     // doesn't stop the write
     if (FLASH_VIEWS.includes(id)) setFlashSeen((seen) => (seen.includes(id) ? seen : [...seen, id]));
@@ -2475,12 +2479,13 @@ export default function C62Listen() {
                     </p>
                   )}
                   <div>
-                    <C62Loader part={page === "firmware" ? "firmware" : "channels"} />
+                    <C62Loader part={page === "firmware" ? "firmware" : "channels"} dock={dock} />
                   </div>
                 </div>
               ),
           )}
         </div>
+        <div ref={setDock} className={view === "channels" ? "shrink-0" : "hidden"} />
         {player && playerBar(player)}
       </SidebarInset>
     </SidebarProvider>,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { buildChannelList, checkImage, ListError, type BuildResult } from "@/lib/c62/chlist";
 import { BurnError, CskBurner, explainSerialError, webSerial } from "@/lib/c62/cskburn";
@@ -78,7 +79,8 @@ function ToolGroup({ label, children }: { label: string; children: ReactNode }) 
 /** Which page of the flasher: the firmware, or the channel list */
 export type LoaderPart = "firmware" | "channels";
 
-export default function C62Loader({ part }: { part: LoaderPart }) {
+/** dock: where the channels page puts its console, below what scrolls */
+export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTMLElement | null }) {
   const fwPage = part === "firmware";
   const [supported, setSupported] = useState<boolean | null>(null);
 
@@ -824,13 +826,22 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
           </div>
         </Card>
       ) : (
-        /* the channels page keeps its progress and console docked at the bottom of the screen */
-        <div className="sticky bottom-3 z-20">
-          <div className="rounded-lg border bg-card px-4 py-2.5 shadow-lg">
+        /* the channels page keeps its progress and console at the bottom of the screen, under the list */
+        dock && createPortal(
+          <div className="border-t bg-card px-4 py-2.5 md:px-6">
             <div className="flex items-center gap-3">
               <p className="text-xs font-medium text-muted-foreground">console</p>
               <Progress value={percent} className="h-1.5 min-w-16 flex-1" />
               {statusBadges}
+              <Button
+                className={cn(BTN_PRIMARY, "h-7 gap-1.5 px-2.5 text-xs")}
+                disabled={!canWrite}
+                onClick={write}
+                title={nothing ? "make or open a channel list first" : error ? "the list has a problem: see above" : undefined}
+              >
+                <Zap className="size-3.5" />
+                {writeLabel}
+              </Button>
               <button
                 type="button"
                 className={cn(BTN, "h-7 px-2 text-xs")}
@@ -859,8 +870,9 @@ export default function C62Loader({ part }: { part: LoaderPart }) {
                 {step === "done" && job === "write" ? "done. restart the radio." : log.length ? log[log.length - 1] : "ready."}
               </p>
             )}
-          </div>
-        </div>
+          </div>,
+          dock,
+        )
       )}
     </div>
   );
