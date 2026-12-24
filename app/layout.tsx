@@ -7,6 +7,7 @@ import "./globals.css";
 import { cn } from "@/lib/utils";
 import { ThemeChecker } from "./components/ThemeChecker";
 import SmoothScroll from "./components/SmoothScroll";
+import VisitCounter from "./components/VisitCounter";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -51,6 +52,7 @@ export default function RootLayout({
     >
 <body>
   <SmoothScroll />
+  <VisitCounter />
   <ThemeChecker>
     <div className="sticky top-0 z-50 mix-blend-difference">
       <Navbar />

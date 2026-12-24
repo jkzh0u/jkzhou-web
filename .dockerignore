@@ -4,3 +4,4 @@
 .env
 Dockerfile
 docker-compose.yml
+.data

@@ -5,7 +5,7 @@ import { pageMetadata } from "@/lib/seo";
 import Image from "next/image";
 import { Fragment } from "react";
 import Link from "next/link";
-import { BookOpen, ListChecks, Zap } from "lucide-react";
+import { Activity, BookOpen, ListChecks, Zap } from "lucide-react";
 import SdrViewer from "../../components/SdrViewer";
 import C62Viewer from "../../components/C62Viewer";
 import { C62DemoButton, C62DemoProvider, C62Stage } from "../../components/C62Demo";
@@ -191,7 +191,7 @@ export default async function ProjectPage({
                 </p>
               )}
 
-              {(project.href || project.repo) && (
+              {(project.href || project.repo || slug === "homelab") && (
                 <div className="load-reveal mt-5 flex flex-wrap gap-2" style={{ animationDelay: "0.2s" }}>
                   {project.href && (
                     <a
@@ -202,6 +202,15 @@ export default async function ProjectPage({
                     >
                       visit {new URL(project.href).host}
                     </a>
+                  )}
+                  {slug === "homelab" && (
+                    <Link
+                      href="/projects/homelab/status"
+                      className="group inline-flex h-10 items-center gap-2 border border-neutral-300 px-4 text-neutral-700 transition-colors hover:border-neutral-900 hover:text-neutral-950"
+                    >
+                      <Activity className="size-4 text-neutral-500 transition-colors group-hover:text-neutral-900" aria-hidden="true" />
+                      live status
+                    </Link>
                   )}
                   {slug === "c62" && (
                     <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-3">

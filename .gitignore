@@ -42,3 +42,6 @@ next-env.d.ts
 
 # claude
 /CLAUDE.md
+
+# visitor counter in dev (lib/visits.ts)
+/.data/

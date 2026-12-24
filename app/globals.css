@@ -185,6 +185,24 @@
   }
 }
 
+/* A request travelling along a connector on the homelab status page. The connector is a hairline,
+   across or down, so moving both edges follows it either way. */
+.route-dot {
+  animation: route-dot 3.2s ease-in-out infinite;
+}
+
+@keyframes route-dot {
+  0% { left: 0; top: 0; opacity: 0; }
+  10%, 35% { opacity: 1; }
+  45%, 100% { left: 100%; top: 100%; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .route-dot {
+    display: none;
+  }
+}
+
 /* pages that mark their main with data-no-footer (contact) end without the site footer */
 html:has([data-no-footer]) footer {
   display: none;
