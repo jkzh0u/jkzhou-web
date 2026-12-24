@@ -1,846 +1,684 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
-import { Copy, GripVertical, KeyRound, Plus, Search, Trash2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
+  Ellipsis,
+  ListChecks,
+  Plus,
+  Redo2,
+  Scissors,
+  Search,
+  Trash2,
+  Undo2,
+  X,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN } from "./C62Ui";
-import { dpmrIdWord, dpmrParseId } from "@/lib/c62/dpmrId";
-import { MODES, formatMhz, newChannel, parseMhz, parseTone, toneName, type Channel, type ChannelList, type Mode, type PrivacyKey } from "@/lib/c62/chlistModel";
+import { formatMhz, type Channel, type ChannelList, type Mode } from "@/lib/c62/chlistModel";
+import C62ChannelBulk from "./C62ChannelBulk";
+import { commit, dropOn, freshChannel, inMode, inOrder, insertAt, moveShown, openDoc, patched, removeIds, travel, type Move, type Rows, type Tab } from "./C62ChannelOps";
+import ChannelPanel from "./C62ChannelPanel";
+import { INPUT, MODE_COLOUR, MODE_ORDER, SELECT, modeName } from "./C62ChannelParts";
+import { COLUMNS, ChannelRow, type RowApi } from "./C62ChannelRow";
 
-/* The channels tab: a compact list, one line a channel, and a panel that
-   edits the one picked. */
+export { channelErrors, keysFor } from "./C62ChannelParts";
 
-const INPUT =
-  "h-8 w-full min-w-0 rounded-md border border-input bg-transparent px-2 text-sm text-foreground shadow-xs outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30";
-const SELECT = `${INPUT} cursor-pointer pr-1`;
-const CHIP = "inline-flex h-7 cursor-pointer items-center rounded-full border px-2.5 text-xs transition-colors";
+/* The channels tab: a table edited in place, as radio programming software
+   has it, a tab for each mode, and a panel with everything about one channel.
+   The bookkeeping (ids, undo, moves) is in C62ChannelOps.tsx. */
 
-const MODE_COLOUR: Record<Mode, string> = {
-  FM: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-  DMR: "bg-violet-500/15 text-violet-300 border-violet-500/30",
-  M17: "bg-fuchsia-500/15 text-fuchsia-300 border-fuchsia-500/30",
-  TETRA: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-  NXDN: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-  P25: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-  DSTAR: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30",
-  YSF: "bg-lime-500/15 text-lime-300 border-lime-500/30",
-  DPMR: "bg-orange-500/15 text-orange-300 border-orange-500/30",
-};
-const modeName = (m: Mode) => (m === "DSTAR" ? "D-STAR" : m === "DPMR" ? "dPMR" : m);
-const NARROW: Mode[] = ["NXDN", "P25", "DSTAR", "YSF", "DPMR"];
-const DIGITAL_TX: Mode[] = ["DMR", "NXDN", "P25", "DSTAR", "YSF"];
+/* px: checkbox, pencil, number; and the least a name or the details take */
+const FIXED = [32, 28, 54];
+const NAME_MIN = 150;
+const SHARE_MIN = 120;
 
-function ModeBadge({ mode }: { mode: Mode }) {
-  return (
-    <span className={cn("inline-flex w-14 shrink-0 justify-center rounded border px-1 py-px font-mono text-[11px]", MODE_COLOUR[mode])}>
-      {modeName(mode)}
-    </span>
-  );
-}
+const TOOL = cn(BTN, "px-2 text-xs disabled:pointer-events-none disabled:opacity-40");
+const SEPARATOR = <span aria-hidden className="mx-0.5 h-5 w-px bg-border" />;
 
-/** A number typed freely, kept when it reads */
-function NumberField({
-  value,
-  format,
-  parse,
+const typing = (el: Element | null) => el instanceof HTMLInputElement && el.type !== "checkbox";
+
+export default function C62Channels({
+  list,
   onChange,
-  placeholder,
-  bad: badOutside,
+  focus: goTo,
 }: {
-  value: number;
-  format: (v: number) => string;
-  parse: (s: string) => number | null;
-  onChange: (v: number) => void;
-  placeholder?: string;
-  bad?: boolean;
+  list: ChannelList;
+  onChange: (l: ChannelList) => void;
+  /** Show this channel; again when nonce changes */
+  focus?: { index: number; nonce: number } | null;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const bad = badOutside || (draft !== null && draft.trim() !== "" && parse(draft) === null);
-  return (
-    <input
-      inputMode="decimal"
-      value={draft ?? format(value)}
-      placeholder={placeholder}
-      onFocus={() => setDraft(format(value))}
-      onBlur={() => setDraft(null)}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        const v = e.target.value.trim() === "" ? 0 : parse(e.target.value);
-        if (v !== null) onChange(v);
-      }}
-      className={cn(INPUT, "font-mono", bad && "border-destructive")}
-    />
-  );
-}
-
-function ToneField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const bad = draft !== null && parseTone(draft) === null;
-  return (
-    <input
-      list="c62-tones"
-      value={draft ?? toneName(value)}
-      placeholder="none"
-      onFocus={() => setDraft(toneName(value))}
-      onBlur={() => setDraft(null)}
-      onChange={(e) => {
-        setDraft(e.target.value);
-        const v = parseTone(e.target.value);
-        if (v !== null) onChange(v);
-      }}
-      className={cn(INPUT, "font-mono", bad && "border-destructive")}
-    />
-  );
-}
-
-const int = (max: number) => (s: string) => {
-  const t = s.trim();
-  if (!/^\d+$/.test(t)) return null;
-  const v = Number(t);
-  return v <= max ? v : null;
-};
-const plain = (v: number) => (v ? String(v) : "");
-
-function Field({ label, hint, error, children }: { label: string; hint?: string; error?: string; children: ReactNode }) {
-  return (
-    <label className="block space-y-1">
-      <span className="text-xs text-muted-foreground">{label}</span>
-      {children}
-      {error ? <span className="block text-xs text-red-300">{error}</span> : hint ? <span className="block text-xs text-muted-foreground/70">{hint}</span> : null}
-    </label>
-  );
-}
-
-function Check({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
-  return (
-    <label className="inline-flex cursor-pointer items-center gap-2 text-sm">
-      <input type="checkbox" className="cursor-pointer accent-foreground" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      {children}
-    </label>
-  );
-}
-
-/** The keys that serve a channel: its own (by name), its group's (name*), every channel's */
-export function keysFor(c: Channel, keys: PrivacyKey[]) {
-  if (c.mode !== "DMR" && c.mode !== "NXDN" && c.mode !== "DPMR") return [];
-  return keys
-    .map((k, i) => ({ k, i }))
-    .filter(({ k }) => k.mode === c.mode && (k.channel === "" || k.channel === c.name || (k.channel.endsWith("*") && c.name.startsWith(k.channel.slice(0, -1)))));
-}
-
-/** A channel's problems, by field */
-export function channelErrors(c: Channel): Partial<Record<"rx" | "key" | "tx", string>> {
-  const e: Partial<Record<"rx" | "key" | "tx", string>> = {};
-  if (!c.rx) e.rx = "needs a frequency";
-  if (c.mode === "DMR" && c.key && !/^[0-9A-Fa-f]{1,10}$/.test(c.key)) e.key = "1 to 10 hex digits";
-  return e;
-}
-
-/** What a channel does, in a few words, for its line in the list */
-/** A zone name as the list takes it: printable ASCII, 15 characters */
-function zoneName(text: string): string {
-  return text.replace(/[^\x20-\x7e]/g, "").replace(/"/g, "").slice(0, 15);
-}
-
-function summary(c: Channel, keyed: boolean): string {
-  const bits: string[] = [];
-  if (c.mode === "FM") {
-    if (!c.tx) bits.push("rx only");
-    else if (c.tx !== c.rx) {
-      const d = (c.tx - c.rx) / 1e6;
-      bits.push(`tx ${Math.abs(d) < 10 ? `${d > 0 ? "+" : "−"}${+Math.abs(d).toFixed(4)} MHz` : formatMhz(c.tx)}`);
-    }
-    if (c.am) bits.push("am");
-    else if (c.width === 12500) bits.push("narrow");
-    if (c.rxTone || c.txTone) bits.push(c.rxTone === c.txTone ? toneName(c.rxTone) : `${toneName(c.rxTone) || "–"}/${toneName(c.txTone) || "–"}`);
-  } else if (DIGITAL_TX.includes(c.mode)) {
-    bits.push(c.dmrTx ? "tx" : "rx only");
-    if (c.mode === "NXDN" && c.nxdn96) bits.push("NXDN96");
-    if (c.mode === "NXDN" && c.trunk) bits.push(c.trunk === "CC" ? "control" : "traffic");
-    if (c.mode === "P25") {
-      if (c.p25Nac !== undefined) bits.push(`NAC ${c.p25Nac.toString(16).toUpperCase()}`);
-      if (c.dmrTx && c.p25TxHz) bits.push(`tx ${formatMhz(c.p25TxHz)}`);
-      if (c.dmrTx && c.p25Tg) bits.push(`TG ${c.p25Tg}`);
-    }
-    if (c.mode === "YSF" && c.dmrTx && c.p25TxHz) bits.push(`tx ${formatMhz(c.p25TxHz)}`);
-    if (c.mode === "DMR" && c.dmrCc !== undefined) bits.push(`CC${c.dmrCc}`);
-    if (c.mode === "DMR" && c.dmrRs !== undefined) bits.push(`RS${c.dmrRs === 3 ? "both" : c.dmrRs}`);
-    if (c.mode === "DMR" && c.dmrTs !== undefined) bits.push(`TS${c.dmrTs}`);
-    if (c.mode === "DMR" && c.key) bits.push("EP");
-  } else if (c.mode === "DPMR") {
-    bits.push(c.dmrTx ? "tx" : "rx only");
-    if (c.dpmrCc !== undefined) bits.push(`CC${c.dpmrCc}`);
-    if (c.dmrTx && c.p25TxHz) bits.push(`tx ${formatMhz(c.p25TxHz)}`);
-    if (c.dmrTx && c.dpmrTo) bits.push(`to ${dpmrIdWord(c.dpmrTo)}`);
-  }
-  if (keyed) bits.push("key");
-  if (c.zone) bits.push(`zone ${c.zone}`);
-  return bits.join(" · ");
-}
-
-export default function C62Channels({ list, onChange }: { list: ChannelList; onChange: (l: ChannelList) => void }) {
-  const [picked, setPicked] = useState<number | null>(list.channels.length ? 0 : null);
+  const [kept, setDoc] = useState(() => openDoc(list));
+  const [tab, setTab] = useState<Tab>("all");
   const [query, setQuery] = useState("");
-  const [only, setOnly] = useState<Mode | null>(null);
+  /** null: every zone; "": the channels in none */
   const [inZone, setInZone] = useState<string | null>(null);
-  const [ticked, setTicked] = useState<Set<number>>(new Set());
+  const [tickedIds, setTicked] = useState<Set<number>>(new Set());
   // The last channel ticked: shift-click ticks (or unticks) the run from it
-  const anchor = useRef<number | null>(null);
+  const [anchor, setAnchor] = useState<number | null>(null);
+  // The row last worked in: the toolbar's when none is ticked, and the panel's
+  const [current, setCurrent] = useState<number | null>(null);
+  // A row that stays shown while it is worked in, though an edit made it not match the filters
+  const [held, setHeld] = useState<number | null>(null);
+  const [open, setOpen] = useState(false);
+  const [bulk, setBulk] = useState(false);
+  const [clipboard, setClipboard] = useState<Channel[]>([]);
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
-  const [addMode, setAddMode] = useState<Mode>(list.channels.at(-1)?.mode ?? "FM");
+  const [seen, setSeen] = useState<number | null>(null);
 
+  // A list that isn't the one last sent out from here: a file opened, another tab's edit
+  let doc = kept;
+  if (kept.list !== list) {
+    doc = openDoc(list, kept);
+    setDoc(doc);
+  }
+  const { ids } = doc;
   const channels = list.channels;
-  const setChannels = (cs: Channel[], extra?: Partial<ChannelList>) => onChange({ ...list, ...extra, channels: cs });
-  const setChannel = (i: number, v: Partial<Channel>) => setChannels(channels.map((x, j) => (j === i ? { ...x, ...v } : x)));
+
+  const nonce = goTo?.nonce;
+  if (goTo && goTo.nonce !== seen) {
+    setSeen(goTo.nonce);
+    setTab("all");
+    setQuery("");
+    setInZone(null);
+    setHeld(null);
+    setCurrent(ids[goTo.index] ?? null);
+    setOpen(true);
+  }
+
+  const box = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  /** A row to go to once it is drawn: its name's cell, or just into view */
+  const pending = useRef<{ id: number; name: boolean } | null>(null);
+  useEffect(() => {
+    const to = pending.current;
+    if (!to) return;
+    pending.current = null;
+    const row = box.current?.querySelector(`tr[data-id="${to.id}"]`);
+    if (to.name) row?.querySelector<HTMLElement>('[data-col="name"]')?.focus();
+    else row?.scrollIntoView({ block: "nearest" });
+  });
+  useEffect(() => {
+    if (nonce !== undefined) box.current?.querySelector("tr[data-current]")?.scrollIntoView({ block: "center" });
+  }, [nonce]);
 
   /* The number each channel has in its mode, as the radio shows it */
-  const numbers = useMemo(() => {
-    const n: Record<string, number> = {};
-    return channels.map((c) => (n[c.mode] = (n[c.mode] ?? 0) + 1));
+  const { numbers, counts } = useMemo(() => {
+    const n: Partial<Record<Mode, number>> = {};
+    const numbers = channels.map((c) => `${c.mode[0]}${(n[c.mode] = (n[c.mode] ?? 0) + 1)}`);
+    return { numbers, counts: n };
   }, [channels]);
-  const used = MODES.filter((m) => channels.some((c) => c.mode === m));
-  const zones = [...new Set(channels.map((c) => c.zone ?? "").filter(Boolean))];
+  const zones = useMemo(() => [...new Set(channels.map((c) => c.zone ?? "").filter(Boolean))], [channels]);
+  const zone = inZone && !zones.includes(inZone) ? null : inZone;
 
   const q = query.trim().toLowerCase();
-  const shown = channels
-    .map((c, i) => i)
-    .filter((i) => (!only || channels[i].mode === only) && (inZone === null || (channels[i].zone ?? "") === inZone) && (!q || channels[i].name.toLowerCase().includes(q) || formatMhz(channels[i].rx).includes(q)));
+  const matches = (c: Channel) =>
+    (zone === null || (c.zone ?? "") === zone) && (!q || c.name.toLowerCase().includes(q) || formatMhz(c.rx).includes(q) || (c.zone ?? "").toLowerCase().includes(q));
+  const rows = channels.map((c, i) => ({ c, id: ids[i], number: numbers[i] })).filter(({ c, id }) => (tab === "all" || c.mode === tab) && (id === held || matches(c)));
+  const shown = rows.map((r) => r.id);
+  const filtered = zone !== null || !!q;
+  const canDrag = tab === "all" && !filtered;
 
-  /** Tick (or untick) every channel shown from the anchor to i */
-  const tickRange = (i: number, on: boolean) => {
-    const a = anchor.current === null ? -1 : shown.indexOf(anchor.current);
-    const b = shown.indexOf(i);
-    const t = new Set(ticked);
-    if (a < 0 || b < 0) {
-      if (on) t.add(i);
-      else t.delete(i);
-    } else {
-      for (let k = Math.min(a, b); k <= Math.max(a, b); k++) {
-        if (on) t.add(shown[k]);
-        else t.delete(shown[k]);
-      }
+  // Ticks on rows a filter hides wait there: nothing is done to a row out of sight
+  const picks = shown.filter((id) => tickedIds.has(id));
+  const targets = picks.length ? picks : current !== null && shown.includes(current) ? [current] : [];
+  const targetSet = new Set(targets);
+  const none = targets.length === 0;
+  const at = current === null ? -1 : ids.indexOf(current);
+
+  /* -- changes: all go through save, one undo step each -- */
+
+  const save = (next: ChannelList, nextIds: number[], tag: string | null = null) => {
+    setDoc(commit(doc, next, nextIds, tab, tag));
+    onChange(next);
+  };
+  const saveRows = (r: Rows) => save({ ...list, channels: r.channels }, r.ids);
+  const change = (which: Set<number>, f: (c: Channel) => Channel, tag: string | null = null) =>
+    save({ ...list, channels: channels.map((c, i) => (which.has(ids[i]) ? f(c) : c)) }, ids, tag);
+
+  const go = (to: Tab) => {
+    setTab(to);
+    setHeld(null);
+  };
+  /** A tab picked: the panel closes when its channel isn't on it */
+  const pickTab = (to: Tab) => {
+    go(to);
+    if (to !== "all" && at >= 0 && channels[at].mode !== to) setOpen(false);
+  };
+  const setMode = (which: number[], mode: Mode) => {
+    change(new Set(which), (c) => inMode(c, mode));
+    // On a mode's tab they would be gone from sight: go along
+    if (tab !== "all") go(mode);
+  };
+  /** Put channels in, and show them */
+  const insert = (where: number, cs: Channel[], name = false) => {
+    const r = insertAt(doc, where, cs);
+    saveRows(r);
+    if (tab !== "all" && cs.some((c) => c.mode !== tab)) setTab("all");
+    if (!cs.every(matches)) {
+      setQuery("");
+      setInZone(null);
     }
-    anchor.current = i;
+    setTicked(new Set(cs.length > 1 ? r.added : []));
+    setCurrent(r.added[0]);
+    setHeld(r.added[0]);
+    pending.current = { id: r.added[0], name };
+  };
+  const firstAt = () => ids.indexOf(targets[0]);
+  const lastAt = () => ids.indexOf(targets[targets.length - 1]);
+
+  const add = (mode: Mode) => insert(channels.length, [freshChannel(mode, zone || undefined)], true);
+  const insertBeside = (below: boolean) => {
+    const by = channels[below ? lastAt() : firstAt()];
+    insert(below ? lastAt() + 1 : firstAt(), [freshChannel(by.mode, by.zone)], true);
+  };
+  const channelsOf = (which: number[]) => which.map((id) => channels[ids.indexOf(id)]);
+  const duplicate = (which: number[]) =>
+    insert(
+      ids.indexOf(which[which.length - 1]) + 1,
+      channelsOf(which).map((c) => ({ ...c, name: c.name ? `${c.name} 2`.slice(0, 16) : "" })),
+    );
+  const remove = (which: number[]) => {
+    const drop = new Set(which);
+    saveRows(removeIds(doc, drop));
+    // On to the row after the last one gone, or the one before
+    const last = shown.indexOf(which[which.length - 1]);
+    const next = shown.slice(last + 1).find((id) => !drop.has(id)) ?? shown.slice(0, Math.max(last, 0)).findLast((id) => !drop.has(id));
+    setCurrent(next ?? null);
+    setHeld(null);
+    setTicked(new Set([...tickedIds].filter((id) => !drop.has(id))));
+    setBulk(false);
+  };
+  const paste = () => insert(none ? channels.length : firstAt(), clipboard);
+  const canMove = (move: Move) => !none && moveShown(ids, shown, targetSet, move).some((id, i) => id !== ids[i]);
+  const moveRows = (move: Move) => {
+    saveRows(inOrder(doc, moveShown(ids, shown, targetSet, move)));
+    pending.current = { id: move === "up" || move === "top" ? targets[0] : targets[targets.length - 1], name: false };
+  };
+  const undo = (way: "undo" | "redo") => {
+    const r = travel(doc, tab, way);
+    if (!r) return;
+    setDoc(r.doc);
+    if (r.tab !== tab) go(r.tab);
+    onChange(r.doc.list);
+  };
+
+  /* -- ticks -- */
+
+  const setTicks = (t: Set<number>) => {
     setTicked(t);
+    if (!shown.some((id) => t.has(id))) setBulk(false);
   };
-
-  const add = (c: Channel) => {
-    setChannels([...channels, c]);
-    setPicked(channels.length);
-    setOnly(null);
-    setQuery("");
-  };
-  const removeMany = (idx: number[]) => {
-    const drop = new Set(idx);
-    setChannels(channels.filter((_, i) => !drop.has(i)));
-    setTicked(new Set());
-    setPicked(null);
-  };
-  const reorder = (from: number, to: number) => {
-    if (from === to) return;
-    const out = [...channels];
-    const [c] = out.splice(from, 1);
-    out.splice(to, 0, c);
-    setChannels(out);
-    if (picked !== null) {
-      setPicked(picked === from ? to : picked > from && picked <= to ? picked - 1 : picked < from && picked >= to ? picked + 1 : picked);
+  /** Tick (or untick) a row, or every one shown from the last ticked to it */
+  const tick = (id: number, range: boolean) => {
+    const on = !tickedIds.has(id);
+    const a = range && anchor !== null ? shown.indexOf(anchor) : -1;
+    const b = shown.indexOf(id);
+    const t = new Set(tickedIds);
+    for (const x of a < 0 ? [id] : shown.slice(Math.min(a, b), Math.max(a, b) + 1)) {
+      if (on) t.add(x);
+      else t.delete(x);
     }
-    setTicked(new Set());
-  };
-  const changeMode = (i: number, mode: Mode) => {
-    const c = channels[i];
-    setChannel(i, { ...newChannel(mode), name: c.name, rx: c.rx, zone: c.zone, width: NARROW.includes(mode) ? 12500 : 25000 });
+    setAnchor(id);
+    setTicks(t);
   };
 
-  const c = picked !== null ? channels[picked] : undefined;
+  const openPanel = (id: number) => {
+    if (open && current === id) {
+      setOpen(false);
+      return;
+    }
+    setCurrent(id);
+    setHeld(id);
+    setOpen(true);
+    // On a small screen it is below the table: go to it
+    requestAnimationFrame(() => {
+      const [t, p] = [box.current?.getBoundingClientRect(), panel.current];
+      if (t && p && p.getBoundingClientRect().top >= t.bottom) p.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
+  const rowActions: RowApi = {
+    edit: (id, v) => change(new Set([id]), (c) => patched(c, v)),
+    setMode: (id, m) => setMode([id], m),
+    focus: (id) => {
+      setCurrent(id);
+      setHeld(id);
+    },
+    tick,
+    open: openPanel,
+    dragStart: (id) => setDrag({ from: id, over: id }),
+    dragOver: (id) => {
+      if (drag && drag.over !== id) setDrag({ ...drag, over: id });
+    },
+    drop: () => {
+      if (drag && drag.from !== drag.over) {
+        // A ticked row takes the other ticked ones along
+        const next = dropOn(ids, tickedIds.has(drag.from) ? new Set(picks) : new Set([drag.from]), drag.from, drag.over);
+        if (next !== ids) saveRows(inOrder(doc, next));
+      }
+      setDrag(null);
+    },
+    dragEnd: () => setDrag(null),
+  };
+  // The rows get one object that never changes, and so are drawn again only for their own channel
+  const actions = useRef(rowActions);
+  useLayoutEffect(() => {
+    actions.current = rowActions;
+  });
+  const [api] = useState<RowApi>(() => ({
+    edit: (...a) => actions.current.edit(...a),
+    setMode: (...a) => actions.current.setMode(...a),
+    focus: (...a) => actions.current.focus(...a),
+    tick: (...a) => actions.current.tick(...a),
+    open: (...a) => actions.current.open(...a),
+    dragStart: (...a) => actions.current.dragStart(...a),
+    dragOver: (...a) => actions.current.dragOver(...a),
+    drop: () => actions.current.drop(),
+    dragEnd: () => actions.current.dragEnd(),
+  }));
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const key = e.key.toLowerCase();
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || (key !== "z" && key !== "y")) return;
+    // The filter, bulk edit and new keys aren't the list yet: the browser's undo there
+    if ((e.target as Element).closest("[data-own-undo]")) return;
+    e.preventDefault();
+    undo(key === "y" || e.shiftKey ? "redo" : "undo");
+  };
+
+  const clearFilters = () => {
+    setQuery("");
+    setInZone(null);
+    setHeld(null);
+  };
+
+  const cols = COLUMNS[tab];
+  const width = FIXED.reduce((a, b) => a + b) + NAME_MIN + cols.reduce((a, col) => a + (col.width ?? SHARE_MIN), 0);
+  const showPanel = open && channels.length > 0;
+
+  const addButton = (text: string) =>
+    tab === "all" ? (
+      <Menu
+        label="add a channel"
+        button={
+          <>
+            <Plus className="size-3.5" />
+            {text}
+            <ChevronDown className="size-3 opacity-60" />
+          </>
+        }
+        items={MODE_ORDER.map((m) => ({ text: modeName(m), run: () => add(m) }))}
+      />
+    ) : (
+      <button type="button" className={TOOL} onClick={() => add(tab)} title={`add ${modeName(tab)} channel at the end`}>
+        <Plus className="size-3.5" />
+        {text}
+      </button>
+    );
 
   return (
-    <div className="space-y-3">
+    <div className="@container/channels" onKeyDown={onKeyDown}>
       <datalist id="c62-zones">
         {zones.map((z) => (
           <option key={z} value={z} />
         ))}
       </datalist>
-      {/* toolbar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-56">
-          <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="search name or MHz" className={cn(INPUT, "pl-7")} />
-        </div>
-        {used.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1 text-sm">
-            <span className="mr-1 text-muted-foreground">modes</span>
-            <button type="button" onClick={() => setOnly(null)} className={cn(CHIP, !only ? "border-foreground/60 text-foreground" : "border-input text-muted-foreground")}>
-              all
-            </button>
-            {used.map((m) => (
-              <button key={m} type="button" onClick={() => setOnly(only === m ? null : m)} className={cn(CHIP, only === m ? MODE_COLOUR[m] : "border-input text-muted-foreground")}>
-                {modeName(m)}
+
+      <div className="space-y-3">
+        {/* modes */}
+        <div role="group" aria-label="mode shown" className="flex flex-wrap gap-1">
+          {(["all", ...MODE_ORDER] as Tab[]).map((m) => {
+            const n = m === "all" ? channels.length : (counts[m] ?? 0);
+            return (
+              <button
+                key={m}
+                type="button"
+                aria-pressed={tab === m}
+                onClick={() => pickTab(m)}
+                className={cn(
+                  "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring/60",
+                  tab === m
+                    ? m === "all"
+                      ? "border-foreground/50 bg-muted text-foreground"
+                      : MODE_COLOUR[m]
+                    : cn("border-transparent text-muted-foreground hover:bg-muted hover:text-foreground", n === 0 && "opacity-50"),
+                )}
+              >
+                {m === "all" ? "all" : modeName(m)}
+                <span className="font-mono text-xs opacity-70">{n}</span>
               </button>
-            ))}
-          </div>
-        )}
-        <div className="ml-auto flex items-center gap-1.5">
-          <select value={addMode} onChange={(e) => setAddMode(e.target.value as Mode)} className={cn(SELECT, "w-24")} aria-label="mode of the new channel">
-            {MODES.map((m) => (
-              <option key={m} value={m}>
-                {modeName(m)}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className={BTN}
-            onClick={() => add({ ...newChannel(addMode), zone: inZone || undefined, width: NARROW.includes(addMode) ? 12500 : 25000 })}
-          >
-            <Plus className="size-3.5" />
-            channel
-          </button>
+            );
+          })}
         </div>
-      </div>
 
-      {zones.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1 text-sm">
-          <span className="mr-1 text-muted-foreground">zones</span>
-          <button type="button" onClick={() => setInZone(null)} className={cn(CHIP, inZone === null ? "border-foreground/60 text-foreground" : "border-input text-muted-foreground")}>
-            all
-          </button>
-          {zones.map((z) => (
-            <button key={z} type="button" onClick={() => setInZone(inZone === z ? null : z)} className={cn(CHIP, inZone === z ? "border-foreground/60 text-foreground" : "border-input text-muted-foreground")}>
-              {z}
-            </button>
-          ))}
-          <button type="button" onClick={() => setInZone(inZone === "" ? null : "")} className={cn(CHIP, inZone === "" ? "border-foreground/60 text-foreground" : "border-input text-muted-foreground")}>
-            no zone
-          </button>
-        </div>
-      )}
-
-      {ticked.size > 0 && (
-        <div className="flex flex-wrap items-center gap-2 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-sm">
-          <span>{ticked.size} picked</span>
-          <select
-            value=""
-            onChange={(e) => {
-              const m = e.target.value as Mode;
-              if (!m) return;
-              setChannels(channels.map((x, i) => (ticked.has(i) ? { ...newChannel(m), name: x.name, rx: x.rx, zone: x.zone, width: NARROW.includes(m) ? 12500 : 25000 } : x)));
-            }}
-            className={cn(SELECT, "w-36")}
-          >
-            <option value="">change mode to...</option>
-            {MODES.map((m) => (
-              <option key={m} value={m}>
-                {modeName(m)}
-              </option>
-            ))}
-          </select>
-          <input
-            list="c62-zones"
-            placeholder="put in zone..."
-            className={cn(INPUT, "w-36")}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              const z = zoneName(e.currentTarget.value);
-              setChannels(channels.map((x, i) => (ticked.has(i) ? { ...x, zone: z || undefined } : x)));
-              e.currentTarget.value = "";
-            }}
-            title="a zone name, then enter; empty and enter: no zone"
+        {/* tools */}
+        <div role="toolbar" aria-label="channel tools" className="flex flex-wrap items-center gap-1">
+          {addButton("add")}
+          <Tool icon={<CopyPlus />} text="duplicate" onClick={() => duplicate(targets)} disabled={none} />
+          {SEPARATOR}
+          <Tool icon={<Scissors />} text="cut" fold onClick={() => { setClipboard(channelsOf(targets)); remove(targets); }} disabled={none} />
+          <Tool icon={<Copy />} text="copy" fold onClick={() => setClipboard(channelsOf(targets))} disabled={none} />
+          <Tool
+            icon={<ClipboardPaste />}
+            text="paste"
+            fold
+            title={clipboard.length ? `paste ${clipboard.length} ${none ? "at the end" : "before the selected row"}` : "nothing copied yet"}
+            onClick={paste}
+            disabled={!clipboard.length}
           />
-          <button type="button" className={BTN} onClick={() => removeMany([...ticked])}>
-            <Trash2 className="size-3.5" />
-            delete
-          </button>
-          <button type="button" className="ml-auto cursor-pointer text-muted-foreground hover:text-foreground" onClick={() => setTicked(new Set())}>
-            clear
-          </button>
-        </div>
-      )}
-
-      <div className={cn("grid gap-4", channels.length > 0 && "lg:grid-cols-[minmax(0,1fr)_22rem]")}>
-        {/* the list */}
-        <div className="overflow-hidden rounded-md border">
-          {shown.length === 0 && (
-            <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-              {channels.length ? "no channel matches." : "no channels yet: pick a mode and add one."}
-            </p>
-          )}
-          <ul>
-            {shown.map((i) => {
-              const ch = channels[i];
-              const errs = channelErrors(ch);
-              const keyed = keysFor(ch, list.keys).length > 0;
-              const canDrag = !q && !only;
-              return (
-                <li
-                  key={i}
-                  draggable={canDrag}
-                  onDragStart={(e) => {
-                    setDrag({ from: i, over: i });
-                    e.dataTransfer.effectAllowed = "move";
-                  }}
-                  onDragOver={(e) => {
-                    if (!drag) return;
-                    e.preventDefault();
-                    if (drag.over !== i) setDrag({ ...drag, over: i });
-                  }}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (drag) reorder(drag.from, drag.over);
-                    setDrag(null);
-                  }}
-                  onDragEnd={() => setDrag(null)}
-                  onClick={(e) => {
-                    if (e.shiftKey && anchor.current !== null) {
-                      tickRange(i, !ticked.has(i));
-                      return;
-                    }
-                    setPicked(i);
-                    if (window.innerWidth < 1024)
-                      requestAnimationFrame(() => document.getElementById("c62-channel-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
-                  }}
-                  className={cn(
-                    "flex cursor-pointer items-center gap-2 border-b px-2 py-1.5 text-sm last:border-b-0 transition-colors",
-                    picked === i ? "bg-muted" : "hover:bg-muted/50",
-                    drag && drag.over === i && drag.from !== i && (drag.from < i ? "border-b-2 border-b-sky-400" : "border-t-2 border-t-sky-400"),
-                  )}
-                >
-                  {canDrag && <GripVertical className="size-3.5 shrink-0 cursor-grab text-muted-foreground/50" />}
-                  <input
-                    type="checkbox"
-                    className="cursor-pointer accent-foreground"
-                    checked={ticked.has(i)}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (e.shiftKey && anchor.current !== null) {
-                        tickRange(i, !ticked.has(i));
-                        return;
-                      }
-                      const t = new Set(ticked);
-                      if (t.has(i)) t.delete(i);
-                      else t.add(i);
-                      anchor.current = i;
-                      setTicked(t);
-                    }}
-                    onChange={() => {}}
-                    aria-label={`pick ${ch.name || "channel"}`}
-                  />
-                  <span className="w-8 shrink-0 font-mono text-xs text-muted-foreground">
-                    {ch.mode[0]}
-                    {numbers[i]}
-                  </span>
-                  <ModeBadge mode={ch.mode} />
-                  <span className={cn("min-w-0 flex-1 truncate", !ch.name && "text-muted-foreground italic")}>{ch.name || "no name"}</span>
-                  <span className={cn("w-20 shrink-0 text-right font-mono text-xs", errs.rx ? "text-red-300" : "")}>{ch.rx ? formatMhz(ch.rx) : "—"}</span>
-                  <span className="hidden w-48 shrink-0 truncate text-xs text-muted-foreground md:inline">
-                    {keyed && <KeyRound className="mr-1 inline size-3 text-amber-300" />}
-                    {summary(ch, false)}
-                  </span>
-                  <span className={cn("size-1.5 shrink-0 rounded-full", Object.keys(errs).length ? "bg-red-400" : "bg-transparent")} />
-                </li>
-              );
-            })}
-          </ul>
+          {SEPARATOR}
+          <Tool icon={<ArrowUp />} title="move up" onClick={() => moveRows("up")} disabled={!canMove("up")} />
+          <Tool icon={<ArrowDown />} title="move down" onClick={() => moveRows("down")} disabled={!canMove("down")} />
+          {SEPARATOR}
+          <Tool icon={<ListChecks />} text="bulk edit" title={picks.length ? undefined : "tick some channels first"} pressed={bulk && picks.length > 0} onClick={() => setBulk(!bulk)} disabled={!picks.length} />
+          <Tool icon={<Trash2 />} text="delete" onClick={() => remove(targets)} disabled={none} className="border-red-500/50 text-red-300 hover:bg-red-500/10 hover:text-red-200 dark:border-red-500/50 dark:hover:bg-red-500/10" />
+          {SEPARATOR}
+          <Tool icon={<Undo2 />} title="undo" onClick={() => undo("undo")} disabled={!doc.past.length} />
+          <Tool icon={<Redo2 />} title="redo" onClick={() => undo("redo")} disabled={!doc.future.length} />
+          <Menu
+            label="more"
+            button={<Ellipsis className="size-3.5" />}
+            items={[
+              { text: "insert above", run: () => insertBeside(false), disabled: none },
+              { text: "insert below", run: () => insertBeside(true), disabled: none },
+              { text: "move to top", run: () => moveRows("top"), disabled: !canMove("top") },
+              { text: "move to bottom", run: () => moveRows("bottom"), disabled: !canMove("bottom") },
+            ]}
+          />
         </div>
 
-        {/* the panel */}
-        <div id="c62-channel-panel" className="scroll-mt-20 lg:sticky lg:top-4 lg:self-start">
-          {c && picked !== null ? (
-            <ChannelPanel
-              key={picked}
-              c={c}
-              number={`${c.mode[0]}${numbers[picked]}`}
-              list={list}
-              set={(v) => setChannel(picked, v)}
-              setMode={(m) => changeMode(picked, m)}
-              setKeys={(keys) => onChange({ ...list, keys })}
-              duplicate={() => {
-                const out = [...channels];
-                out.splice(picked + 1, 0, { ...c, name: c.name ? `${c.name} 2`.slice(0, 16) : "" });
-                setChannels(out);
-                setPicked(picked + 1);
-              }}
-              remove={() => removeMany([picked])}
-              close={() => setPicked(null)}
-            />
-          ) : channels.length ? (
-            <p className="rounded-md border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">pick a channel to edit it.</p>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ChannelPanel({
-  c,
-  number,
-  list,
-  set,
-  setMode,
-  setKeys,
-  duplicate,
-  remove,
-  close,
-}: {
-  c: Channel;
-  number: string;
-  list: ChannelList;
-  set: (v: Partial<Channel>) => void;
-  setMode: (m: Mode) => void;
-  setKeys: (k: PrivacyKey[]) => void;
-  duplicate: () => void;
-  remove: () => void;
-  close: () => void;
-}) {
-  const errs = channelErrors(c);
-  const long = c.name.length > 12;
-  const fmShift = (mhz: number) => set({ tx: c.rx ? c.rx + Math.round(mhz * 1e6) : 0 });
-
-  return (
-    <div className="rounded-md border bg-card lg:max-h-[calc(100vh-11rem)] lg:overflow-y-auto lg:overscroll-contain">
-      <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-card px-4 py-2.5">
-        <span className="font-mono text-xs text-muted-foreground">{number}</span>
-        <ModeBadge mode={c.mode} />
-        <span className={cn("min-w-0 flex-1 truncate text-sm", !c.name && "text-muted-foreground italic")}>{c.name || "no name"}</span>
-        <div className="flex shrink-0 gap-1">
-          <button type="button" className={cn(BTN, "px-2")} onClick={duplicate} title="duplicate">
-            <Copy className="size-3.5" />
-          </button>
-          <button type="button" className={cn(BTN, "px-2")} onClick={remove} title="delete">
-            <Trash2 className="size-3.5" />
-          </button>
-          <button type="button" className={cn(BTN, "px-2 lg:hidden")} onClick={close} title="close">
-            <X className="size-3.5" />
-          </button>
-        </div>
-      </div>
-
-      <div className="space-y-5 p-4">
-      <PanelGroup title="channel">
-      <Field label="name" hint={long ? `the radio shows the first 12 characters (${c.name.length})` : undefined}>
-        <input value={c.name} onChange={(e) => set({ name: e.target.value.replace(/[^\x20-\x7e]/g, "") })} placeholder="name" className={INPUT} />
-      </Field>
-
-      <Field label="zone" hint="long up and down on the radio go from zone to zone; empty: none">
-        <input
-          list="c62-zones"
-          value={c.zone ?? ""}
-          onChange={(e) => set({ zone: zoneName(e.target.value) || undefined })}
-          placeholder="none"
-          className={INPUT}
-        />
-      </Field>
-
-      </PanelGroup>
-
-      <PanelGroup title="tuning">
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="mode">
-          <select value={c.mode} onChange={(e) => setMode(e.target.value as Mode)} className={SELECT}>
-            {MODES.map((m) => (
-              <option key={m} value={m}>
-                {modeName(m)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="receive MHz" error={errs.rx}>
-          <NumberField value={c.rx} format={formatMhz} parse={parseMhz} onChange={(rx) => set({ rx })} placeholder="146.5200" bad={!!errs.rx} />
-        </Field>
-      </div>
-
-      {c.mode === "FM" && (
-        <>
-          <Field label="transmit MHz" hint={c.tx ? undefined : "empty: receive only"}>
-            <NumberField value={c.tx} format={formatMhz} parse={parseMhz} onChange={(tx) => set({ tx })} placeholder="receive only" />
-          </Field>
-          <div className="-mt-1.5 flex flex-wrap gap-1">
-            {[
-              ["simplex", () => set({ tx: c.rx })],
-              ["+0.6", () => fmShift(0.6)],
-              ["−0.6", () => fmShift(-0.6)],
-              ["+5", () => fmShift(5)],
-              ["−5", () => fmShift(-5)],
-              ["rx only", () => set({ tx: 0 })],
-            ].map(([label, fn]) => (
-              <button key={label as string} type="button" onClick={fn as () => void} className={cn(CHIP, "border-input text-muted-foreground hover:text-foreground")}>
-                {label as string}
-              </button>
-            ))}
-          </div>
-          <Field label="bandwidth">
-            <select
-              value={c.am ? "am" : c.width}
-              onChange={(e) =>
-                e.target.value === "am"
-                  ? set({ am: true, width: 25000, tx: 0, rxTone: "", txTone: "" })
-                  : set({ am: undefined, width: Number(e.target.value) as 12500 | 25000 })
-              }
-              className={SELECT}
-            >
-              <option value={25000}>wide, 25 kHz</option>
-              <option value={12500}>narrow, 12.5 kHz</option>
-              <option value="am">am, receive only (air band)</option>
-            </select>
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="receive tone">
-              <ToneField value={c.rxTone} onChange={(rxTone) => set({ rxTone })} />
-            </Field>
-            <Field label="transmit tone">
-              <ToneField value={c.txTone} onChange={(txTone) => set({ txTone })} />
-            </Field>
-          </div>
-          <p className="-mt-1.5 text-xs text-muted-foreground/70">CTCSS in Hz (103.5) or DCS (D023N, D023I).</p>
-        </>
-      )}
-
-      {DIGITAL_TX.includes(c.mode) && (
-        <Check checked={c.dmrTx} onChange={(v) => set({ dmrTx: v, cps: false })}>
-          transmit{c.mode === "P25" || c.mode === "YSF" ? "" : " (simplex)"}
-        </Check>
-      )}
-
-      {c.mode === "NXDN" && (
-        <Field label="rate">
-          <select
-            value={c.nxdn96 ? "96" : "48"}
-            onChange={(e) => set(e.target.value === "96" ? { nxdn96: true, cps: false } : { nxdn96: undefined })}
-            className={SELECT}
-          >
-            <option value="48">NXDN48, 4800 bit/s</option>
-            <option value="96">NXDN96, 9600 bit/s</option>
-          </select>
-        </Field>
-      )}
-
-      {c.mode === "NXDN" && (
-        <Field label="trunked system" hint="control channels are roamed between; traffic channels are where the calls go">
-          <select value={c.trunk} onChange={(e) => set({ trunk: e.target.value as Channel["trunk"], ...(e.target.value ? { dmrTx: false } : {}) })} className={SELECT}>
-            <option value="">no, a plain channel</option>
-            <option value="CC">control channel</option>
-            <option value="TRUNK">traffic channel</option>
-          </select>
-        </Field>
-      )}
-
-      {c.mode === "YSF" && c.dmrTx && (
-        <Field label="transmit MHz" hint="a repeater's input; empty: simplex">
-          <NumberField value={c.p25TxHz ?? 0} format={formatMhz} parse={parseMhz} onChange={(p25TxHz) => set({ p25TxHz })} placeholder="simplex" />
-        </Field>
-      )}
-
-      {c.mode === "P25" && (
-        <>
-          <Field label="NAC (hex)" hint="empty: the one heard, else 293">
-            <input
-              value={c.p25Nac === undefined ? "" : c.p25Nac.toString(16).toUpperCase()}
-              onChange={(e) => {
-                const h = e.target.value.replace(/[^0-9a-fA-F]/g, "").slice(0, 3);
-                set({ p25Nac: h ? Math.min(0xffe, parseInt(h, 16)) : undefined });
-              }}
-              placeholder="293"
-              className={cn(INPUT, "font-mono")}
-            />
-          </Field>
-          {c.dmrTx && (
-            <>
-              <Field label="transmit MHz" hint="a repeater's input; empty: simplex">
-                <NumberField value={c.p25TxHz ?? 0} format={formatMhz} parse={parseMhz} onChange={(p25TxHz) => set({ p25TxHz })} placeholder="simplex" />
-              </Field>
-              <div className="grid grid-cols-2 gap-3">
-                <Field label="talkgroup" hint="empty: Settings › P25">
-                  <NumberField value={c.p25Tg ?? 0} format={plain} parse={int(65535)} onChange={(p25Tg) => set({ p25Tg })} placeholder="settings" />
-                </Field>
-                <Field label="radio ID" hint="empty: Settings › P25">
-                  <NumberField value={c.p25Id ?? 0} format={plain} parse={int(16777215)} onChange={(p25Id) => set({ p25Id })} placeholder="settings" />
-                </Field>
-              </div>
-            </>
-          )}
-        </>
-      )}
-
-      {c.mode === "DMR" && (
-        <Field label="colour code" hint="received and sent on this channel; settings: Settings › DMR's">
-          <select
-            value={c.dmrCc ?? ""}
-            onChange={(e) => set({ dmrCc: e.target.value === "" ? undefined : Number(e.target.value) })}
-            className={SELECT}
-          >
-            <option value="">settings</option>
-            {Array.from({ length: 16 }, (_, i) => (
-              <option key={i} value={i}>
-                CC {i}
-              </option>
-            ))}
-          </select>
-        </Field>
-      )}
-
-      {c.mode === "DMR" && (
-        <Field label="rx timeslot" hint="heard on this channel; settings: Settings › DMR's slot">
-          <select
-            value={c.dmrRs ?? ""}
-            onChange={(e) => set({ dmrRs: e.target.value === "" ? undefined : Number(e.target.value) })}
-            className={SELECT}
-          >
-            <option value="">settings</option>
-            <option value={1}>TS1 only</option>
-            <option value={2}>TS2 only</option>
-            <option value={3}>both</option>
-          </select>
-        </Field>
-      )}
-
-      {c.mode === "DMR" && c.dmrTx && (
-        <Field label="tx timeslot" hint="sent on this channel; settings: Settings › DMR's. Only radios in dual capacity direct mode tell the slots apart">
-          <select
-            value={c.dmrTs ?? ""}
-            onChange={(e) => set({ dmrTs: e.target.value === "" ? undefined : Number(e.target.value) })}
-            className={SELECT}
-          >
-            <option value="">settings</option>
-            <option value={1}>TS1</option>
-            <option value={2}>TS2</option>
-          </select>
-        </Field>
-      )}
-
-      {c.mode === "DPMR" && (
-        <Field label="channel code" hint="received only on this channel, and sent; settings: Settings › dPMR's">
-          <select
-            value={c.dpmrCc ?? ""}
-            onChange={(e) => set({ dpmrCc: e.target.value === "" ? undefined : Number(e.target.value), cps: false })}
-            className={SELECT}
-          >
-            <option value="">settings</option>
-            {Array.from({ length: 64 }, (_, i) => (
-              <option key={i} value={i}>
-                CC {i}
-              </option>
-            ))}
-          </select>
-        </Field>
-      )}
-
-      {c.mode === "DPMR" && (
-        <Check checked={c.dmrTx} onChange={(v) => set({ dmrTx: v, cps: false })}>
-          transmit
-        </Check>
-      )}
-
-      {c.mode === "DPMR" && c.dmrTx && (
-        <>
-          <Field label="transmit MHz" hint="a repeater's input; empty: simplex">
-            <NumberField value={c.p25TxHz ?? 0} format={formatMhz} parse={parseMhz} onChange={(p25TxHz) => set({ p25TxHz })} placeholder="simplex" />
-          </Field>
-          <Field label="called ID" hint="seven digits, * at the end for a talkgroup (123456*), ******* for everyone; empty: Settings › dPMR's">
-            <NumberField
-              value={c.dpmrTo ?? 0}
-              format={(v) => (v ? dpmrIdWord(v) : "")}
-              parse={(t) => (t.trim() ? dpmrParseId(t) || null : 0)}
-              onChange={(dpmrTo) => set({ dpmrTo })}
-              placeholder="settings"
-            />
-          </Field>
-        </>
-      )}
-
-      </PanelGroup>
-
-      {(c.mode === "DMR" || c.mode === "NXDN" || c.mode === "DPMR") && (
-        <PanelGroup title="privacy">
-          {c.mode === "DMR" && (
-            <Field label="enhanced privacy key (hex)" error={errs.key} hint="encrypts and decrypts this channel's calls (RC4); empty: none">
+        {/* what is selected, and the filters */}
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="flex min-h-8 items-center gap-2 text-sm text-muted-foreground" aria-live="polite">
+            {picks.length ? (
+              <>
+                <span className="text-sky-300">{picks.length} selected</span>
+                <button type="button" className="cursor-pointer rounded underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/60" onClick={() => setTicks(new Set())}>
+                  clear
+                </button>
+              </>
+            ) : filtered ? (
+              `${rows.length} of ${tab === "all" ? channels.length : (counts[tab] ?? 0)} shown`
+            ) : null}
+          </p>
+          <div data-own-undo className="ml-auto flex w-full gap-2 @xl/channels:w-auto">
+            <div className="relative min-w-0 flex-1 @xl/channels:w-52 @xl/channels:flex-none">
+              <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <input
-                value={c.key}
-                onChange={(e) => set({ key: e.target.value.replace(/[^0-9a-fA-F]/g, "").slice(0, 10) })}
-                placeholder="none"
-                className={cn(INPUT, "font-mono", errs.key && "border-destructive")}
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setHeld(null);
+                }}
+                aria-label="filter by name, MHz or zone"
+                placeholder="name, MHz or zone"
+                className={cn(INPUT, "px-7")}
               />
-            </Field>
-          )}
-          <KeysBox c={c} keys={list.keys} setKeys={setKeys} />
-        </PanelGroup>
-      )}
-      </div>
-    </div>
-  );
-}
-
-/** A titled run of the panel's fields */
-function PanelGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="space-y-3 border-t pt-4 first:border-t-0 first:pt-0">
-      <h3 className="text-xs font-medium text-foreground">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-/** The scrambler and Basic Privacy keys that serve a channel, and its own to add */
-function KeysBox({ c, keys, setKeys }: { c: Channel; keys: PrivacyKey[]; setKeys: (k: PrivacyKey[]) => void }) {
-  const serving = keysFor(c, keys);
-  const dmr = c.mode === "DMR";
-  // dPMR's scrambler sends no key ID, as Basic Privacy
-  const noId = dmr || c.mode === "DPMR";
-  const [keyId, setKeyId] = useState(1);
-  const [key, setKey] = useState(0);
-  const okKey = dmr ? key >= 1 && key <= 255 : key >= 1 && key <= 32767;
-  const clash = keys.some((k) => k.mode === c.mode && k.channel === c.name && (noId || k.keyId === keyId));
-
-  return (
-    <div className="space-y-2 rounded-md border border-amber-500/20 bg-amber-500/5 p-3">
-      <div className="flex items-center gap-1.5 text-xs font-medium text-amber-200">
-        <KeyRound className="size-3.5" />
-        {dmr ? "basic privacy" : "scrambler"} keys
-      </div>
-      {serving.length ? (
-        <ul className="space-y-1 text-xs">
-          {serving.map(({ k, i }) => (
-            <li key={i} className="flex items-center gap-2">
-              <span className="font-mono">{noId ? `key ${k.key}` : `ID ${k.keyId} · key ${k.key}`}</span>
-              <span className="text-muted-foreground">{k.channel === "" ? "every channel" : k.channel === c.name ? "this channel" : k.channel}</span>
-              {k.channel === c.name && (
-                <button type="button" className="ml-auto cursor-pointer text-muted-foreground hover:text-foreground" onClick={() => setKeys(keys.filter((_, j) => j !== i))} aria-label="remove key">
+              {query && (
+                <button type="button" aria-label="clear the filter" onClick={() => setQuery("")} className="absolute top-1/2 right-1.5 -translate-y-1/2 cursor-pointer rounded p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
                   <X className="size-3.5" />
                 </button>
               )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="text-xs text-muted-foreground">none: scrambled calls stay scrambled.</p>
-      )}
-      {c.name ? (
-        <div className="flex items-end gap-2">
-          {!noId && (
-            <Field label="key ID">
-              <NumberField value={keyId} format={String} parse={int(255)} onChange={setKeyId} />
-            </Field>
-          )}
-          <Field label={dmr ? "key (1 to 255)" : "key (1 to 32767)"}>
-            <NumberField value={key} format={plain} parse={int(dmr ? 255 : 32767)} onChange={setKey} placeholder={dmr ? "7" : "1234"} />
-          </Field>
-          <button
-            type="button"
-            className={cn(BTN, "shrink-0")}
-            disabled={!okKey || clash}
-            title={clash ? "this channel has that key already" : undefined}
-            onClick={() => {
-              setKeys([...keys, { mode: c.mode as "DMR" | "NXDN" | "DPMR", keyId: noId ? 0 : keyId, key, channel: c.name }]);
-              setKey(0);
-            }}
-          >
-            add
-          </button>
+            </div>
+            <select
+              value={zone === null ? "all" : `=${zone}`}
+              onChange={(e) => {
+                setInZone(e.target.value === "all" ? null : e.target.value.slice(1));
+                setHeld(null);
+              }}
+              aria-label="zone shown"
+              className={cn(SELECT, "w-32 shrink-0", zone !== null && "border-sky-500/60")}
+            >
+              <option value="all">all zones</option>
+              {zones.map((z) => (
+                <option key={z} value={`=${z}`}>
+                  {z}
+                </option>
+              ))}
+              <option value="=">no zone</option>
+            </select>
+          </div>
         </div>
-      ) : (
-        <p className="text-xs text-muted-foreground">name the channel to give it a key.</p>
-      )}
-      <p className="text-xs text-muted-foreground/70">keys for every channel or a group (GO*) are in the keys tab.</p>
+
+        {bulk && picks.length > 0 && (
+          <C62ChannelBulk
+            channels={channelsOf(picks)}
+            close={() => setBulk(false)}
+            onApply={(f, mode) => {
+              change(new Set(picks), f);
+              if (mode && tab !== "all") go(mode);
+            }}
+          />
+        )}
+
+        <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-4", showPanel && "@2xl/channels:grid-cols-[minmax(0,1fr)_19rem] @4xl/channels:grid-cols-[minmax(0,1fr)_21rem]")}>
+          {/* It scrolls both ways in its box: a header can only stay put in the box that scrolls */}
+          <div ref={box} className="max-h-[max(20rem,calc(100vh-11rem))] scroll-pt-9 self-start overflow-auto rounded-md border">
+            {rows.length > 0 ? (
+              <table className="w-full table-fixed border-separate border-spacing-0 text-sm [&_tbody_td]:h-8 [&_tbody_td]:border-b [&_tbody_td]:border-border/60 [&_tbody_tr:last-child_td]:border-b-0" style={{ minWidth: width }}>
+                <colgroup>
+                  {FIXED.map((w, i) => (
+                    <col key={i} style={{ width: w }} />
+                  ))}
+                  <col />
+                  {cols.map((col) => (
+                    <col key={col.key} style={{ width: col.width }} />
+                  ))}
+                </colgroup>
+                <thead>
+                  <tr className="[&>th]:sticky [&>th]:top-0 [&>th]:z-20 [&>th]:h-9 [&>th]:border-b [&>th]:bg-muted [&>th]:px-2 [&>th]:text-left [&>th]:text-xs [&>th]:font-medium [&>th]:whitespace-nowrap [&>th]:text-muted-foreground">
+                    <th scope="col" className="pl-2.5!">
+                      <input
+                        type="checkbox"
+                        ref={(el) => {
+                          if (el) el.indeterminate = picks.length > 0 && picks.length < shown.length;
+                        }}
+                        checked={picks.length === shown.length}
+                        onChange={() => {
+                          const t = new Set(tickedIds);
+                          for (const id of shown) {
+                            if (picks.length === shown.length) t.delete(id);
+                            else t.add(id);
+                          }
+                          setTicks(t);
+                        }}
+                        aria-label="select every channel shown"
+                        className="block cursor-pointer accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                      />
+                    </th>
+                    <th scope="col">
+                      <span className="sr-only">edit</span>
+                    </th>
+                    <th scope="col" title="its number in its mode, as the radio shows it">
+                      #
+                    </th>
+                    <th scope="col" className="left-0 z-30!">
+                      name
+                    </th>
+                    {cols.map((col) => (
+                      <th key={col.key} scope="col" title={col.title}>
+                        {col.label}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(({ c, id, number }) => (
+                    <ChannelRow
+                      key={id}
+                      id={id}
+                      c={c}
+                      number={number}
+                      cols={cols}
+                      keys={list.keys}
+                      ticked={tickedIds.has(id)}
+                      current={id === current}
+                      editing={showPanel && id === current}
+                      canDrag={canDrag}
+                      mark={drag && drag.over === id && drag.from !== id ? (ids.indexOf(drag.from) < ids.indexOf(id) ? "below" : "above") : null}
+                      api={api}
+                    />
+                  ))}
+                </tbody>
+              </table>
+            ) : (
+              <div className="flex min-h-48 flex-col items-center justify-center gap-3 px-4 py-10 text-sm text-muted-foreground">
+                {filtered && (tab === "all" ? channels.length : counts[tab]) ? (
+                  <>
+                    no channel matches.
+                    <button type="button" className={TOOL} onClick={clearFilters}>
+                      clear the filter
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {tab === "all" ? "no channels yet." : `no ${modeName(tab)} channels yet.`}
+                    {addButton(tab === "all" ? "add a channel" : `add ${modeName(tab)} channel`)}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {showPanel && (
+            <div
+              ref={panel}
+              id="c62-channel-panel"
+              // Typing in a field again later is another undo step
+              onBlur={() => setDoc((d) => (d.tag === null ? d : { ...d, tag: null }))}
+              className="scroll-mt-20 @2xl/channels:sticky @2xl/channels:top-4 @2xl/channels:self-start"
+            >
+              {at >= 0 && current !== null ? (
+                <ChannelPanel
+                  key={current}
+                  c={channels[at]}
+                  number={numbers[at]}
+                  list={list}
+                  set={(v) => change(new Set([current]), (c) => patched(c, v), typing(document.activeElement) ? `${current}:${Object.keys(v).join()}` : null)}
+                  setMode={(m) => setMode([current], m)}
+                  setKeys={(keys) => save({ ...list, keys }, ids)}
+                  duplicate={() => duplicate([current])}
+                  remove={() => remove([current])}
+                  close={() => setOpen(false)}
+                />
+              ) : (
+                <div className="flex items-center justify-between rounded-md border border-dashed px-4 py-6 text-sm text-muted-foreground">
+                  pick a channel to edit it.
+                  <button type="button" aria-label="close" title="close" onClick={() => setOpen(false)} className="cursor-pointer rounded p-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60">
+                    <X className="size-4" />
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
+}
+
+/** A toolbar button: an icon, and its name where there is room */
+function Tool({
+  icon,
+  text,
+  title,
+  fold = false,
+  pressed,
+  className,
+  ...rest
+}: {
+  icon: ReactNode;
+  text?: string;
+  title?: string;
+  /** The icon alone when the table is narrow */
+  fold?: boolean;
+  pressed?: boolean;
+  className?: string;
+  onClick: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <button type="button" title={title ?? text} aria-label={text ?? title} aria-pressed={pressed} className={cn(TOOL, "[&>svg]:size-3.5", pressed && "border-sky-500/60 text-sky-300", className)} {...rest}>
+      {icon}
+      {text && <span className={cn(fold && "hidden @3xl/channels:inline")}>{text}</span>}
+    </button>
+  );
+}
+
+/** A button with a short list of actions under it */
+function Menu({ label, button, items }: { label: string; button: ReactNode; items: { text: string; run: () => void; disabled?: boolean }[] }) {
+  const [side, setSide] = useState<"left" | "right" | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  return (
+    <div
+      className="relative"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setSide(null);
+      }}
+      onKeyDown={(e) => {
+        if (!side) return;
+        if (e.key === "Escape") {
+          setSide(null);
+          trigger.current?.focus();
+        } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+          e.preventDefault();
+          const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitem]:not(:disabled)")];
+          const i = all.indexOf(document.activeElement as HTMLElement);
+          all[(i + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
+        }
+      }}
+    >
+      <button
+        ref={trigger}
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-haspopup="menu"
+        aria-expanded={!!side}
+        // While it is open, the click that closes it mustn't close it first by taking the focus
+        onMouseDown={(e) => side && e.preventDefault()}
+        onClick={(e) => setSide(side ? null : e.currentTarget.getBoundingClientRect().left + 176 > window.innerWidth - 16 ? "right" : "left")}
+        className={TOOL}
+      >
+        {button}
+      </button>
+      {side && (
+        <div
+          role="menu"
+          aria-label={label}
+          tabIndex={-1}
+          ref={focusFirst}
+          onMouseDown={(e) => e.preventDefault()}
+          className={cn("absolute top-full z-40 mt-1 w-40 rounded-md border bg-popover p-1 text-popover-foreground shadow-md outline-none", side === "left" ? "left-0" : "right-0")}
+        >
+          {items.map((it) => (
+            <button
+              key={it.text}
+              type="button"
+              role="menuitem"
+              disabled={it.disabled}
+              onClick={() => {
+                setSide(null);
+                it.run();
+              }}
+              className="block w-full cursor-pointer rounded px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted disabled:pointer-events-none disabled:opacity-40"
+            >
+              {it.text}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Into a menu as it opens: out of a cell being typed in, which takes its text */
+function focusFirst(menu: HTMLDivElement | null) {
+  if (menu) (menu.querySelector<HTMLElement>("[role=menuitem]:not(:disabled)") ?? menu).focus();
 }
