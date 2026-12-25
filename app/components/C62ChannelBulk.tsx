@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { BTN } from "./C62Ui";
 import { parseTone, type Channel, type Mode } from "@/lib/c62/chlistModel";
 import { inMode, patched, withTransmit } from "./C62ChannelOps";
-import { INPUT, MODE_ORDER, SELECT, modeName, parseNac, zoneName } from "./C62ChannelParts";
+import { INPUT, MODE_ORDER, SELECT, modeName, parseNac, parseZones, zonePatch } from "./C62ChannelParts";
 import { withWidth } from "./C62ChannelRow";
 
 /* Bulk edit: one bar of settings for every selected channel. A setting left
@@ -71,7 +71,8 @@ const NO_ZONE = "\0";
 /** A channel with what was changed in the bar */
 function applied(c: Channel, draft: Record<string, string>): Channel {
   let out = draft.mode ? inMode(c, draft.mode as Mode) : c;
-  if (draft.zone) out = { ...out, zone: draft.zone === NO_ZONE ? undefined : draft.zone.trim() || out.zone };
+  const zones = draft.zone === NO_ZONE ? "" : parseZones(draft.zone ?? "");
+  if (zones || draft.zone === NO_ZONE) out = { ...out, ...zonePatch(out, zones) };
   for (const s of SETTINGS) {
     const v = draft[s.key] && s.applies(out) ? s.set(out, draft[s.key]) : null;
     if (v) out = patched(out, v);
@@ -152,7 +153,8 @@ export default function C62ChannelBulk({
             list="c62-zones"
             disabled={draft.zone === NO_ZONE}
             value={draft.zone === NO_ZONE ? "" : (draft.zone ?? "")}
-            onChange={(e) => put("zone", zoneName(e.target.value))}
+            onChange={(e) => put("zone", e.target.value)}
+            title="commas between, for more than one"
             placeholder={draft.zone === NO_ZONE ? "none" : "no change"}
             className={cn(INPUT, "disabled:opacity-50", lit("zone"))}
           />

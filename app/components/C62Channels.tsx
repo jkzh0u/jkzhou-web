@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN } from "./C62Ui";
-import { formatMhz, type Channel, type ChannelList, type Mode } from "@/lib/c62/chlistModel";
+import { formatMhz, withZones, zoneOrder, zonesIn, type Channel, type ChannelList, type Mode } from "@/lib/c62/chlistModel";
 import C62ChannelBulk from "./C62ChannelBulk";
 import { commit, dropOn, freshChannel, inMode, inOrder, insertAt, moveShown, openDoc, patched, removeIds, travel, type Move, type Rows, type Tab } from "./C62ChannelOps";
 import ChannelPanel from "./C62ChannelPanel";
@@ -113,12 +113,12 @@ export default function C62Channels({
     const numbers = channels.map((c) => `${c.mode[0]}${(n[c.mode] = (n[c.mode] ?? 0) + 1)}`);
     return { numbers, counts: n };
   }, [channels]);
-  const zones = useMemo(() => [...new Set(channels.map((c) => c.zone ?? "").filter(Boolean))], [channels]);
+  const zones = useMemo(() => zoneOrder(channels, list.zones), [channels, list.zones]);
   const zone = inZone && !zones.includes(inZone) ? null : inZone;
 
   const q = query.trim().toLowerCase();
   const matches = (c: Channel) =>
-    (zone === null || (c.zone ?? "") === zone) && (!q || c.name.toLowerCase().includes(q) || formatMhz(c.rx).includes(q) || (c.zone ?? "").toLowerCase().includes(q));
+    (zone === null || (zone ? zonesIn(c).includes(zone) : !c.zone)) && (!q || c.name.toLowerCase().includes(q) || formatMhz(c.rx).includes(q) || zonesIn(c).some((z) => z.toLowerCase().includes(q)));
   const rows = channels.map((c, i) => ({ c, id: ids[i], number: numbers[i] })).filter(({ c, id }) => (tab === "all" || c.mode === tab) && (id === held || matches(c)));
   const shown = rows.map((r) => r.id);
   const filtered = zone !== null || !!q;
@@ -175,7 +175,7 @@ export default function C62Channels({
   const add = (mode: Mode) => insert(channels.length, [freshChannel(mode, zone || undefined)], true);
   const insertBeside = (below: boolean) => {
     const by = channels[below ? lastAt() : firstAt()];
-    insert(below ? lastAt() + 1 : firstAt(), [freshChannel(by.mode, by.zone)], true);
+    insert(below ? lastAt() + 1 : firstAt(), [withZones(freshChannel(by.mode), zonesIn(by))], true);
   };
   const channelsOf = (which: number[]) => which.map((id) => channels[ids.indexOf(id)]);
   const duplicate = (which: number[]) =>

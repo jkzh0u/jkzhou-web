@@ -3,7 +3,8 @@
 import { useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { dpmrIdWord, dpmrParseId } from "@/lib/c62/dpmrId";
-import { toneName, type Channel, type Mode, type PrivacyKey } from "@/lib/c62/chlistModel";
+import { rptWord, splitRpt } from "@/lib/c62/dstarRpt";
+import { toneName, withZones, zonesIn, type Channel, type Mode, type PrivacyKey } from "@/lib/c62/chlistModel";
 
 /* What the channels tab's table, bulk edit and panel share */
 
@@ -26,7 +27,7 @@ export const MODE_COLOUR: Record<Mode, string> = {
 /** The modes as the tabs and menus list them */
 export const MODE_ORDER: Mode[] = ["FM", "DMR", "P25", "NXDN", "TETRA", "DSTAR", "YSF", "M17", "DPMR"];
 export const modeName = (m: Mode) => (m === "DSTAR" ? "D-STAR" : m === "DPMR" ? "dPMR" : m);
-export const DIGITAL_TX: Mode[] = ["DMR", "NXDN", "P25", "DSTAR", "YSF"];
+export const DIGITAL_TX: Mode[] = ["DMR", "NXDN", "P25", "DSTAR", "YSF", "DPMR"];
 
 export function ModeBadge({ mode }: { mode: Mode }) {
   return (
@@ -60,6 +61,20 @@ export const parseDpmr = (t: string) => (t.trim() ? dpmrParseId(t) || null : 0);
 /** A zone name as the list takes it: printable ASCII, 15 characters */
 export function zoneName(text: string): string {
   return text.replace(/[^\x20-\x7e]/g, "").replace(/"/g, "").slice(0, 15);
+}
+/** A channel's zones as typed: names with commas between */
+export const zoneText = (c: Channel) => zonesIn(c).join(", ");
+export const parseZones = (text: string) => [...new Set(text.split(",").map((z) => zoneName(z.trim()).trim()).filter(Boolean))].join(", ");
+/** Those zones on a channel, "" for none */
+export function zonePatch(c: Channel, text: string): Partial<Channel> {
+  const { zone, alsoIn } = withZones(c, text.split(", "));
+  return { zone: zone || undefined, alsoIn };
+}
+/** A D-STAR repeater as typed, "VE3YYZ B"; null: it doesn't read */
+export function parseRpt(text: string): string | null {
+  if (!text.trim()) return "";
+  const r = splitRpt(text);
+  return r && rptWord(r.call, r.module);
 }
 export const asciiName = (text: string) => text.replace(/[^\x20-\x7e]/g, "");
 
@@ -114,12 +129,11 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
   );
 }
 
-/** The keys that serve a channel: its own (by name), its group's (name*), every channel's */
+/** The keys that serve a channel: its own, its name's or group's (name*), every channel's */
 export function keysFor(c: Channel, keys: PrivacyKey[]) {
-  if (c.mode !== "DMR" && c.mode !== "NXDN" && c.mode !== "DPMR") return [];
   return keys
     .map((k, i) => ({ k, i }))
-    .filter(({ k }) => k.mode === c.mode && (k.channel === "" || k.channel === c.name || (k.channel.endsWith("*") && c.name.startsWith(k.channel.slice(0, -1)))));
+    .filter(({ k }) => k.mode === c.mode && (k.ref !== undefined ? k.ref === c.uid : k.channel === "" || k.channel === c.name || (k.channel.endsWith("*") && c.name.startsWith(k.channel.slice(0, -1)))));
 }
 
 /** A channel's problems, by field */
@@ -128,12 +142,6 @@ export function channelErrors(c: Channel): Partial<Record<"rx" | "key" | "tx", s
   if (!c.rx) e.rx = "needs a frequency";
   if (c.mode === "DMR" && c.key && !/^[0-9A-Fa-f]{1,10}$/.test(c.key)) e.key = "1 to 10 hex digits";
   return e;
-}
-
-/** P25's talkgroup and radio ID are written as a pair: one alone is dropped */
-export function p25PairError(c: Channel, field: "p25Tg" | "p25Id"): string | undefined {
-  if (c.mode !== "P25" || !c.dmrTx || !c.p25Tg === !c.p25Id || c[field]) return undefined;
-  return field === "p25Id" ? "the talkgroup needs a radio ID with it" : "the radio ID needs a talkgroup with it";
 }
 
 /** A channel's mode settings in a few words, for the table of every mode */
@@ -154,6 +162,8 @@ export function summary(c: Channel): string {
   } else if (c.mode === "P25") {
     if (c.p25Nac !== undefined) bits.push(`NAC ${nacText(c.p25Nac)}`);
     if (c.dmrTx && c.p25Tg) bits.push(`TG ${c.p25Tg}`);
+  } else if (c.mode === "DSTAR") {
+    if (c.dmrTx && c.rpt) bits.push(`via ${c.rpt}`);
   } else if (c.mode === "DPMR") {
     if (c.dpmrCc !== undefined) bits.push(`CC${c.dpmrCc}`);
     if (c.dmrTx && c.dpmrTo) bits.push(`to ${dpmrIdWord(c.dpmrTo)}`);

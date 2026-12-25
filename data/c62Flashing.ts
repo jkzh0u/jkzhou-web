@@ -136,7 +136,7 @@ python3 Super62/scripts/chlist.py --show channels.bin`,
           "`-DC62_TETRA_FOLLOW=OFF` and `-DC62_TETRA_ROAM=OFF` build without call following and cell tracking.",
           "`-DC62_TETRA_SPEECH=OFF` builds without speech.",
           "`-DC62_TETRA_LOG=OFF` builds without the log.",
-          "`-DC62_DMR_VOICE=ON -DC62_DMR_TX=ON` adds DMR and NXDN voice and DMR transmit; add `-DC62_NXDN_TX=ON` for NXDN transmit. this is the only way to get them: the voice codec is patented, so the released firmware leaves them out.",
+          "`-DC62_DMR_VOICE=OFF` builds without the DMR, NXDN, P25, D-STAR, YSF and dPMR voice, whose codecs are patented. `-DC62_DMR_TX=OFF` builds without transmit in those modes. both are on in the released firmware.",
         ],
       },
       {

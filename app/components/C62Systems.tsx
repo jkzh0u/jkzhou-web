@@ -5,7 +5,7 @@ import { Check, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN, Segmented } from "./C62Ui";
 import { AREA, FIELD, LINK, Panel, PastePreview, cleanZone, mergeNames, parseNames, plainText, type PastedName } from "./C62ListFields";
-import { formatMhz, newChannel, type Channel, type ChannelList } from "@/lib/c62/chlistModel";
+import { formatMhz, newChannel, zonesIn, type Channel, type ChannelList } from "@/lib/c62/chlistModel";
 
 /* Trunked systems. The firmware has no record of one: its control channels
    are channels, and the radio follows the calls from there. */
@@ -478,7 +478,7 @@ function SystemForm({
   const { type } = draft;
   const set = (v: Partial<SystemDraft>) => onDraft({ ...draft, ...v });
   const zone = draft.zone ?? cleanZone(plainText(draft.name)).trim();
-  const inZone = zone.trim() ? list.channels.filter((c) => c.zone === zone.trim()).length : 0;
+  const inZone = zone.trim() ? list.channels.filter((c) => zonesIn(c).includes(zone.trim())).length : 0;
 
   const freqs = useMemo(() => parseFrequencies(draft.control), [draft.control]);
   const more = useMemo(() => parseFrequencies(type === "NXDN" ? draft.traffic : ""), [type, draft.traffic]);

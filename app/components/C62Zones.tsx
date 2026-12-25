@@ -5,12 +5,11 @@ import { ArrowDown, ArrowUp, Plus, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN } from "./C62Ui";
 import { FIELD, LINK, Panel, SMALL_BUTTON, SearchBox, cleanZone } from "./C62ListFields";
-import { formatMhz, type Channel, type ChannelList } from "@/lib/c62/chlistModel";
+import { formatMhz, withZones, zoneOrder, zonesIn, type Channel, type ChannelList } from "@/lib/c62/chlistModel";
 
-/* The zones: a name on each channel. Their order is that of their first
-   channels. The channels of a zone needn't follow each other: the list's
-   builder adds to a zone named again (chlist.ts), so nothing is moved when a
-   channel changes zone. */
+/* The zones: names on each channel, and their order in the list. The channels
+   of a zone needn't follow each other: the list's builder adds to a zone named
+   again (chlist.ts), so nothing is moved when a channel changes zone. */
 
 /** What the radio takes */
 const MAX_ZONES = 64;
@@ -18,45 +17,40 @@ const MAX_ZONES = 64;
 export type Zone = { name: string; indexes: number[] };
 
 /** The zones, in the order the radio goes through them */
-export function zonesOf(channels: Channel[]): Zone[] {
-  const by = new Map<string, number[]>();
-  channels.forEach((c, i) => {
-    if (!c.zone) return;
-    const at = by.get(c.zone);
-    if (at) at.push(i);
-    else by.set(c.zone, [i]);
-  });
+export function zonesOf({ channels, zones }: ChannelList): Zone[] {
+  const by = new Map<string, number[]>(zoneOrder(channels, zones).map((z) => [z, []]));
+  channels.forEach((c, i) => zonesIn(c).forEach((z) => by.get(z)!.push(i)));
   return [...by].map(([name, indexes]) => ({ name, indexes }));
 }
 
-/** Put channels in a zone, or in none ("") */
-export function setZone(channels: Channel[], indexes: number[], zone: string): Channel[] {
+/** Put channels in a zone, or take them out of it; the other zones they are in stay */
+export function setZone(channels: Channel[], indexes: number[], zone: string, on: boolean): Channel[] {
   const pick = new Set(indexes);
-  return channels.map((c, i) => (pick.has(i) ? { ...c, zone: zone || undefined } : c));
+  return channels.map((c, i) => (pick.has(i) ? withZones(c, on ? [...zonesIn(c), zone] : zonesIn(c).filter((z) => z !== zone)) : c));
 }
 
-/** Rename a zone ("" deletes it); its channels stay */
-export function renameZone(channels: Channel[], from: string, to: string): Channel[] {
-  return channels.map((c) => (c.zone === from ? { ...c, zone: to || undefined } : c));
+/** Rename a zone ("" deletes it); its channels and its place stay */
+export function renameZone(list: ChannelList, from: string, to: string): ChannelList {
+  const swap = (names: string[]) => names.flatMap((z) => (z !== from ? [z] : to ? [to] : []));
+  return {
+    ...list,
+    zones: swap(zoneOrder(list.channels, list.zones)),
+    channels: list.channels.map((c) => (zonesIn(c).includes(from) ? withZones(c, swap(zonesIn(c))) : c)),
+  };
 }
 
-/** Move a zone one place: the later of the two goes, as a block, before the
- *  first channel of the other. Channels keep their order within a zone. */
-export function moveZone(channels: Channel[], name: string, by: -1 | 1): Channel[] {
-  const zones = zonesOf(channels);
-  const at = zones.findIndex((z) => z.name === name);
-  const later = zones[by < 0 ? at : at + 1];
-  const earlier = zones[by < 0 ? at - 1 : at];
-  if (at < 0 || !later || !earlier) return channels;
-  const block = channels.filter((c) => c.zone === later.name);
-  const first = earlier.indexes[0]; // all of the later zone comes after it
-  return [...channels.slice(0, first), ...block, ...channels.slice(first).filter((c) => c.zone !== later.name)];
+/** Move a zone one place among the zones; no channel moves */
+export function moveZone(list: ChannelList, name: string, by: -1 | 1): ChannelList {
+  const zones = zoneOrder(list.channels, list.zones);
+  const at = zones.indexOf(name);
+  if (at < 0 || zones[at + by] === undefined) return list;
+  [zones[at], zones[at + by]] = [zones[at + by], zones[at]];
+  return { ...list, zones };
 }
 
 /** Move a channel one place within its zone: it changes places with the next one */
-export function moveInZone(channels: Channel[], index: number, by: -1 | 1): Channel[] {
-  const zone = zonesOf(channels).find((z) => z.indexes.includes(index));
-  const other = zone?.indexes[zone.indexes.indexOf(index) + by];
+export function moveInZone(channels: Channel[], zone: Zone, index: number, by: -1 | 1): Channel[] {
+  const other = zone.indexes[zone.indexes.indexOf(index) + by];
   if (other === undefined) return channels;
   const out = [...channels];
   [out[index], out[other]] = [out[other], out[index]];
@@ -69,7 +63,7 @@ const PICK_ROWS = 200;
 
 export default function C62Zones({ list, onChange, onOpen }: { list: ChannelList; onChange: (l: ChannelList) => void; onOpen: (index: number) => void }) {
   const channels = list.channels;
-  const zones = zonesOf(channels);
+  const zones = zonesOf(list);
   /** Zones named here with no channel yet: the list can't hold them */
   const [drafts, setDrafts] = useState<string[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
@@ -92,23 +86,24 @@ export default function C62Zones({ list, onChange, onOpen }: { list: ChannelList
   const rename = (from: string, to: string) => {
     setDrafts(drafts.map((d) => (d === from ? to : d)));
     setPicked(to);
-    setChannels(renameZone(channels, from, to));
+    onChange(renameZone(list, from, to));
   };
   const remove = (z: Zone) => {
     setDrafts(drafts.filter((d) => d !== z.name));
     setPicked(null);
-    if (z.indexes.length) setChannels(renameZone(channels, z.name, ""));
+    if (z.indexes.length) onChange(renameZone(list, z.name, ""));
   };
-  const put = (indexes: number[], to: string) => {
+  const put = (indexes: number[], on: boolean) => {
+    if (!zone) return;
     // A zone left empty stays here as a draft, not to vanish under the pointer
-    if (!to && zone && zone.indexes.every((i) => indexes.includes(i))) setDrafts([...waiting, zone.name]);
-    setChannels(setZone(channels, indexes, to));
+    if (!on && zone.indexes.every((i) => indexes.includes(i))) setDrafts([...waiting, zone.name]);
+    setChannels(setZone(channels, indexes, zone.name, on));
   };
 
   return (
     <Panel
       title="zones"
-      help="groups of channels. on the radio, a long up or down goes from zone to zone in this order; a channel is in one zone or in none."
+      help="groups of channels. on the radio, a long up or down goes from zone to zone in this order; a channel can be in several, or in none."
       action={
         <form
           className="flex items-center gap-2"
@@ -145,14 +140,14 @@ export default function C62Zones({ list, onChange, onOpen }: { list: ChannelList
                 </button>
                 {z === zone && z.indexes.length > 0 && zones.length > 1 && (
                   <span className="flex gap-1 pr-1">
-                    <button type="button" className={SMALL_BUTTON} disabled={i === 0} onClick={() => setChannels(moveZone(channels, z.name, -1))} aria-label={`move ${z.name} up`}>
+                    <button type="button" className={SMALL_BUTTON} disabled={i === 0} onClick={() => onChange(moveZone(list, z.name, -1))} aria-label={`move ${z.name} up`}>
                       <ArrowUp className="size-3.5" />
                     </button>
                     <button
                       type="button"
                       className={SMALL_BUTTON}
                       disabled={i >= zones.length - 1}
-                      onClick={() => setChannels(moveZone(channels, z.name, 1))}
+                      onClick={() => onChange(moveZone(list, z.name, 1))}
                       aria-label={`move ${z.name} down`}
                     >
                       <ArrowDown className="size-3.5" />
@@ -169,8 +164,8 @@ export default function C62Zones({ list, onChange, onOpen }: { list: ChannelList
             channels={channels}
             onRename={(to) => rename(zone.name, to)}
             onDelete={() => remove(zone)}
-            onPut={(indexes, on) => put(indexes, on ? zone.name : "")}
-            onMove={(i, by) => setChannels(moveInZone(channels, i, by))}
+            onPut={put}
+            onMove={(i, by) => setChannels(moveInZone(channels, zone, i, by))}
             onOpen={onOpen}
           />
         </div>
@@ -210,10 +205,10 @@ function ZoneDetail({
     .map((_, i) => i)
     .filter((i) => {
       const c = channels[i];
-      if (free && c.zone && c.zone !== zone.name) return false;
+      if (free && zonesIn(c).some((z) => z !== zone.name)) return false;
       return !q || c.name.toLowerCase().includes(q) || formatMhz(c.rx).includes(q) || modeName(c).toLowerCase() === q;
     });
-  const addable = found.filter((i) => channels[i].zone !== zone.name);
+  const addable = found.filter((i) => !zonesIn(channels[i]).includes(zone.name));
 
   return (
     <div className="min-w-0 space-y-3 p-4">
@@ -230,7 +225,7 @@ function ZoneDetail({
             rename
           </button>
         )}
-        <button type="button" className={cn(BTN, "ml-auto")} onClick={onDelete} title="its channels stay, in no zone">
+        <button type="button" className={cn(BTN, "ml-auto")} onClick={onDelete} title="its channels stay in the list">
           <Trash2 className="size-3.5" />
           delete zone
         </button>
@@ -297,11 +292,11 @@ function ZoneDetail({
                     <input
                       type="checkbox"
                       className="cursor-pointer accent-foreground"
-                      checked={c.zone === zone.name}
+                      checked={zonesIn(c).includes(zone.name)}
                       onChange={(e) => onPut([i], e.target.checked)}
                     />
                     <span className={cn("min-w-0 flex-1 truncate", !c.name && "text-muted-foreground italic")}>{c.name || "no name"}</span>
-                    {c.zone && c.zone !== zone.name && <span className="max-w-28 shrink-0 truncate text-xs text-amber-300">moves from {c.zone}</span>}
+                    {zonesIn(c).some((z) => z !== zone.name) && <span className="max-w-36 shrink-0 truncate text-xs text-muted-foreground">also in {zonesIn(c).filter((z) => z !== zone.name).join(", ")}</span>}
                     <span className="hidden w-14 shrink-0 text-xs text-muted-foreground sm:inline">{modeName(c)}</span>
                     <span className="shrink-0 font-mono text-xs text-muted-foreground">{formatMhz(c.rx) || "—"}</span>
                   </label>

@@ -6,6 +6,7 @@
 // left out unless asked for, as the released firmware has no NXDN or P25 mode.
 
 import { dpmrParseId } from "./dpmrId";
+import { packRpt } from "./dstarRpt";
 
 export class ListError extends Error {}
 
@@ -361,7 +362,8 @@ type Channel = {
   rxt: number;
   txt: number;
   tflags: number;
-  // The 2 spare bytes: a P25 channel's radio ID, high 16 bits
+  // The 2 spare bytes: a P25 channel's radio ID or a dPMR one's called ID,
+  // high 16 bits; a D-STAR repeater's
   ext?: number;
 };
 
@@ -372,7 +374,7 @@ type Parsed = {
   las: { la: number; name: Uint8Array }[];
   ranges: { first: number; last: number; fmt: Uint8Array; base: number; mask: number; prio: number }[];
   dmr: Map<number, Uint8Array>;
-  keys: { channel: number; key: Uint8Array }[];
+  keys: { channel: number; keyId: number; key: Uint8Array }[];
   /** NXDN and P25 talkgroup filter masks, by key (the ID and its mode's bit) */
   tgf: Map<number, number>;
   /** KEY entries: channel index or KEY_EVERY, protocol, algorithm, key ID,
@@ -380,6 +382,8 @@ type Parsed = {
   pkeys: { channel: number; proto: number; alg: number; keyId: number; keyLen: number; key: Uint8Array }[];
   /** ZONE entries: name and channel indexes, in the order first named */
   zones: { name: Uint8Array; channels: number[] }[];
+  /** Where each of the text's channels went, -1 for one left out: CH(n) */
+  placed: number[];
   skippedNxdn: number;
   skippedP25: number;
   skippedDv: number;
@@ -442,6 +446,7 @@ function parse(text: string, nxdn: boolean): Parsed {
     tgf: new Map(),
     pkeys: [],
     zones: [],
+    placed: [],
     skippedNxdn: 0,
     skippedP25: 0,
     skippedDv: 0,
@@ -460,11 +465,12 @@ function parse(text: string, nxdn: boolean): Parsed {
   }
 
   // ZONE("Name"): the channels after it are in that zone, up to the next
-  // ZONE; ZONE() ends one; a name given again adds to it
-  let zone: { name: Uint8Array; channels: number[] } | null = null;
+  // ZONE; ZONE("A", "B"): in both; ZONE() ends one; a name given again adds
+  // to it
+  let zones: Parsed["zones"] = [];
   const pushChannel = out.channels.push.bind(out.channels);
   out.channels.push = (...c: Parsed["channels"]) => {
-    for (let i = 0; i < c.length; i++) if (zone) zone.channels.push(out.channels.length + i);
+    for (let i = 0; i < c.length; i++) for (const z of zones) z.channels.push(out.channels.length + i);
     return pushChannel(...c);
   };
   for (const { line, name, args: given } of items) {
@@ -472,20 +478,24 @@ function parse(text: string, nxdn: boolean): Parsed {
     if (name === "KEY") continue;
     if (name === "ZONE") {
       if (given.length === 0 || (given.length === 1 && given[0].trim() === "")) {
-        zone = null;
+        zones = [];
         continue;
       }
-      if (given.length !== 1) throw new ListError(`line ${line}: ZONE("Name")`);
-      const z = str(given[0], line);
-      if (z.length < 1 || z.length > 15) throw new ListError(`line ${line}: zone name of 1 to 15 bytes`);
-      zone = out.zones.find((q) => sameBytes(q.name, z)) ?? null;
-      if (!zone) {
-        if (out.zones.length === MAX_ZONES) throw new ListError(`line ${line}: at most ${MAX_ZONES} zones`);
-        zone = { name: z, channels: [] };
-        out.zones.push(zone);
+      zones = [];
+      for (const g of given) {
+        const z = str(g, line);
+        if (z.length < 1 || z.length > 15) throw new ListError(`line ${line}: zone name of 1 to 15 bytes`);
+        let zone = out.zones.find((q) => sameBytes(q.name, z));
+        if (!zone) {
+          if (out.zones.length === MAX_ZONES) throw new ListError(`line ${line}: at most ${MAX_ZONES} zones`);
+          zone = { name: z, channels: [] };
+          out.zones.push(zone);
+        }
+        if (!zones.includes(zone)) zones.push(zone);
       }
       continue;
     }
+    if (name.endsWith("_CHANNEL")) out.placed.push(out.channels.length);
     // DMR and NXDN channels: TX or RX_ONLY may follow
     let txWord: string | null = null;
     let args = all;
@@ -505,13 +515,19 @@ function parse(text: string, nxdn: boolean): Parsed {
     let dmrCc: number | null = null;
     let dmrTs = 0;
     let dmrRs = 0;
+    let dmrKid: number | null = null;
     if (name === "DMR_CHANNEL") {
       const rest: string[] = [];
       for (const a of all.slice(WANT[name])) {
         const m = /^CC\((.+)\)$/.exec(a.trim());
         const t = /^TS\((.+)\)$/.exec(a.trim());
         const r = /^RS\((.+)\)$/.exec(a.trim());
-        if (r) {
+        const k = /^KID\((.+)\)$/.exec(a.trim());
+        if (k) {
+          // The Enhanced Privacy key's ID, 1 without it
+          dmrKid = Number(num(k[1], line));
+          if (!(dmrKid >= 0 && dmrKid <= 255)) throw new ListError(`line ${line}: key ID ${dmrKid}: 0 to 255`);
+        } else if (r) {
           // The slot heard: 1, 2 or BOTH, in the receive tone byte's bits 5 and 6
           const v = r[1].trim().toUpperCase();
           if (v !== "1" && v !== "2" && v !== "BOTH") throw new ListError(`line ${line}: receive slot ${v}: 1, 2 or BOTH`);
@@ -559,22 +575,30 @@ function parse(text: string, nxdn: boolean): Parsed {
       if (args.length === WANT[name] + 3) {
         tg = Number(num(args[WANT[name] + 1], line));
         id = Number(num(args[WANT[name] + 2], line));
-        if (!(tg >= 1 && tg <= 65535)) throw new ListError(`line ${line}: talkgroup ${tg}: 1 to 65535`);
-        if (!(id >= 1 && id < 1 << 24)) throw new ListError(`line ${line}: radio ID ${id}: 1 to 16777215`);
+        if (!(tg >= 0 && tg <= 65535)) throw new ListError(`line ${line}: talkgroup ${tg}: 1 to 65535, or 0 for Settings'`);
+        if (!(id >= 0 && id < 1 << 24)) throw new ListError(`line ${line}: radio ID ${id}: 1 to 16777215, or 0 for Settings'`);
       }
       p25Tx = [tg, id];
       args = args.slice(0, WANT[name]);
     }
-    // YSF channels: TX(hz) anywhere after the frequency is a repeater's
-    // input and means TX, as P25 (not D-STAR for now: it sends on its
-    // receive frequency only)
+    // DMR, NXDN, D-STAR and YSF channels: TX(hz) anywhere after the frequency
+    // is a repeater's input and means TX, as P25. D-STAR: RPT("VE3YYZ B") is
+    // the repeater its calls go through, and needs TX
     let dvTxHz = 0;
-    if (name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") {
+    let rpt = 0;
+    if (name === "DMR_CHANNEL" || name === "NXDN_CHANNEL" || name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") {
       const rest: string[] = [];
       for (const a of all.slice(WANT[name])) {
         let w = a.trim();
         const m = /^TX\((.+)\)$/.exec(w);
-        if (m && name === "DSTAR_CHANNEL") throw new ListError(`line ${line}: DSTAR_CHANNEL: no TX(hz) yet, it sends on its receive frequency`);
+        const q = name === "DSTAR_CHANNEL" ? /^RPT\((.+)\)$/.exec(w) : null;
+        if (q) {
+          const word = decoder.decode(str(q[1], line));
+          const v = packRpt(word);
+          if (v === null) throw new ListError(`line ${line}: RPT("${word}"): a callsign of 1 to 7 letters and digits, a space, then the module, A to H`);
+          rpt = v;
+          continue;
+        }
         if (m) {
           dvTxHz = freqOf(m[1], line);
           w = "TX";
@@ -622,6 +646,7 @@ function parse(text: string, nxdn: boolean): Parsed {
         throw new ListError(`line ${line}: '${txWord}': ${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`);
       args = all.slice(0, -1);
     }
+    if (name.endsWith("_CHANNEL") && !nxdn && !["CPS_CHANNEL", "FM_CHANNEL", "DMR_CHANNEL"].includes(name)) out.placed[out.placed.length - 1] = -1;
     // Released firmware has no NXDN mode, and would read NXDN names as DMR ones
     if ((name === "NXDN_CHANNEL" || name === "NXDN_ID") && !nxdn) {
       if (args.length !== 2) throw new ListError(`line ${line}: ${name} takes 2 arguments`);
@@ -702,15 +727,15 @@ function parse(text: string, nxdn: boolean): Parsed {
         const v = BigInt("0x" + key);
         const bytes = new Uint8Array(5);
         for (let i = 0; i < 5; i++) bytes[i] = Number((v >> BigInt(8 * (4 - i))) & BigInt(0xff));
-        out.keys.push({ channel: out.channels.length, key: bytes });
-      }
-      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_DMR, bw: BW_12_5, flags: txWord === "RX_ONLY" ? RX_ONLY : 0, rxt: (dmrCc === null ? 0 : dmrCc + 1) | (dmrRs << 5), txt: dmrTs, tflags: 0 });
+        out.keys.push({ channel: out.channels.length, keyId: dmrKid ?? DMR_KEY_ID, key: bytes });
+      } else if (dmrKid !== null) throw new ListError(`line ${line}: KID(n) needs a key`);
+      out.channels.push({ rx: freq, tx: dvTxHz || freq, name: str(args[0], line), mode: OPMODES.OPMODE_DMR, bw: BW_12_5, flags: txWord === "RX_ONLY" ? RX_ONLY : 0, rxt: (dmrCc === null ? 0 : dmrCc + 1) | (dmrRs << 5), txt: dmrTs, tflags: 0 });
     } else if (name === "NXDN_CHANNEL") {
       const freq = freqOf(args[1], line);
       const flags =
         (txWord === "TX" ? 0 : txWord === "CC" ? RX_ONLY | CONTROL : txWord === "TRUNK" ? RX_ONLY | TRAFFIC : RX_ONLY) |
         (nxdn96 ? NXDN96 | (txWord === "TX" ? RX_ONLY | NXDN96_TX : 0) : 0);
-      out.channels.push({ rx: freq, tx: freq, name: str(args[0], line), mode: OPMODES.OPMODE_NXDN, bw: BW_12_5, flags, rxt: 0, txt: 0, tflags: 0 });
+      out.channels.push({ rx: freq, tx: dvTxHz || freq, name: str(args[0], line), mode: OPMODES.OPMODE_NXDN, bw: BW_12_5, flags, rxt: 0, txt: 0, tflags: 0 });
     } else if (name === "P25_CHANNEL") {
       const freq = freqOf(args[1], line);
       // Transmits: its talkgroup in the tone bytes, its radio ID in the tone
@@ -734,7 +759,8 @@ function parse(text: string, nxdn: boolean): Parsed {
     } else if (name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") {
       const freq = freqOf(args[1], line);
       const mode = name === "DSTAR_CHANNEL" ? OPMODES.OPMODE_DSTAR : OPMODES.OPMODE_YSF;
-      out.channels.push({ rx: freq, tx: dvTxHz || freq, name: str(args[0], line), mode, bw: BW_12_5, flags: txWord === "TX" ? 0 : RX_ONLY, rxt: 0, txt: 0, tflags: 0 });
+      if (rpt && txWord !== "TX") throw new ListError(`line ${line}: RPT("...") needs TX`);
+      out.channels.push({ rx: freq, tx: dvTxHz || freq, name: str(args[0], line), mode, bw: BW_12_5, flags: txWord === "TX" ? 0 : RX_ONLY, rxt: rpt % 256, txt: Math.floor(rpt / 2 ** 8) % 256, tflags: Math.floor(rpt / 2 ** 16) % 256, ext: Math.floor(rpt / 2 ** 24) });
     } else if (name === "DPMR_CHANNEL") {
       const freq = freqOf(args[1], line);
       // The channel code + 1 in the receive tone byte, the ID called in the
@@ -781,6 +807,7 @@ function parse(text: string, nxdn: boolean): Parsed {
   out.pkeys = privacyKeys(
     items.filter((i) => i.name === "KEY"),
     out.channels,
+    out.placed,
     nxdn,
   );
   return out;
@@ -791,17 +818,20 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 /** The KEY entries, as scripts/chlist.py's privacy_keys: a channel named
- *  exactly wins over a name ending in *; NXDN keys left out with the mode */
+ *  exactly, or by its place in the list with CH(n), wins over a name ending
+ *  in *; NXDN keys left out with the mode */
 function privacyKeys(
   items: { line: number; name: string; args: string[] }[],
   channels: Parsed["channels"],
+  placed: number[],
   nxdn: boolean,
 ): Parsed["pkeys"] {
   const out: Parsed["pkeys"] = [];
   const seen = new Set<string>();
   const named = new Set<string>();
+  const byPlace = (args: string[]) => (args.length === 5 ? /^CH\((.+)\)$/.exec(args[4].trim()) : null);
   const isPattern = (args: string[]) => {
-    if (args.length !== 5) return false;
+    if (args.length !== 5 || byPlace(args)) return false;
     const n = str(args[4], 0);
     return n.length > 0 && n[n.length - 1] === 0x2a;
   };
@@ -861,11 +891,18 @@ function privacyKeys(
       keyLen = 10;
     }
     // Released firmware has no NXDN mode: its keys go with its channels
-    if ((proto === "NXDN" || proto === "DPMR") && !nxdn) continue;
+    if ((proto === "NXDN" || proto === "DPMR" || proto === "P25") && !nxdn) continue;
     let targets: number[];
     const pattern = args.length === 5;
     const prefix = isPattern(args);
-    if (pattern) {
+    const place = byPlace(args);
+    if (place) {
+      // The nth channel of the list, from 1: names may be shared
+      const n = Number(num(place[1], line));
+      const at = placed[n - 1] ?? -1;
+      if (at < 0 || channels[at].mode !== KEY_PROTO_MODES[proto]) throw new ListError(`line ${line}: channel ${n} of the list isn't a ${proto} one`);
+      targets = [at];
+    } else if (pattern) {
       const name = str(args[4], line);
       const stem = prefix ? name.subarray(0, -1) : name;
       const mode = KEY_PROTO_MODES[proto];
@@ -972,9 +1009,9 @@ function buildDmr(p: Parsed, force: boolean): Uint8Array {
     body.u32(id);
     body.u32(strings.ref(p.dmr.get(id)!));
   }
-  for (const { channel, key } of p.keys) {
+  for (const { channel, keyId, key } of p.keys) {
     body.u16(channel);
-    body.u8(DMR_KEY_ID);
+    body.u8(keyId);
     body.bytes(key);
   }
   if (!strings.data.length) strings.data.u8(0);

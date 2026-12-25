@@ -4,7 +4,7 @@ import { memo, useState, type DragEvent, type KeyboardEvent, type ReactNode } fr
 import { ChevronDown, GripVertical, KeyRound, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatMhz, parseMhz, parseTone, toneName, type Channel, type Mode, type PrivacyKey } from "@/lib/c62/chlistModel";
-import { TX_SPLIT, txOf, withTransmit, withTx, type Tab } from "./C62ChannelOps";
+import { txOf, withTx, type Tab } from "./C62ChannelOps";
 import {
   MODE_COLOUR,
   MODE_ORDER,
@@ -15,26 +15,27 @@ import {
   keysFor,
   modeName,
   nacText,
-  p25PairError,
   parseDpmr,
   parseNac,
+  parseRpt,
+  parseZones,
   plain,
   summary,
-  zoneName,
+  zonePatch,
+  zoneText,
 } from "./C62ChannelParts";
 
 /* One line of the channel table, its cells edited in place */
 
 type ColKey =
-  | "mode" | "rx" | "tx" | "details" | "zone" | "width" | "rxTone" | "txTone" | "transmit" | "dmrCc" | "dmrRs" | "dmrTs"
-  | "key" | "nac" | "p25Tg" | "p25Id" | "rate" | "trunk" | "dpmrCc" | "dpmrTo";
+  | "mode" | "rx" | "tx" | "details" | "zone" | "width" | "rxTone" | "txTone" | "dmrCc" | "dmrRs" | "dmrTs"
+  | "key" | "nac" | "p25Tg" | "p25Id" | "rate" | "trunk" | "dpmrCc" | "dpmrTo" | "rpt";
 export type Col = { key: ColKey; label: string; /** px; none: a share of what is left */ width?: number; title?: string };
 
 const MODE: Col = { key: "mode", label: "mode", width: 82 };
 const RX: Col = { key: "rx", label: "rx MHz", width: 96 };
 const TX: Col = { key: "tx", label: "tx MHz", width: 96, title: "empty: receive only. = for simplex, +5 or -0.6 for a shift" };
-const TRANSMIT: Col = { key: "transmit", label: "transmit", width: 88, title: "on the receive frequency" };
-const ZONE: Col = { key: "zone", label: "zone", width: 112 };
+const ZONE: Col = { key: "zone", label: "zone", width: 112, title: "commas between, for more than one" };
 
 /** Each tab's columns, after the name */
 export const COLUMNS: Record<Tab, Col[]> = {
@@ -42,7 +43,7 @@ export const COLUMNS: Record<Tab, Col[]> = {
   FM: [RX, TX, { key: "width", label: "bandwidth", width: 92 }, { key: "rxTone", label: "rx tone", width: 80 }, { key: "txTone", label: "tx tone", width: 80 }, ZONE],
   DMR: [
     RX,
-    TRANSMIT,
+    TX,
     { key: "dmrCc", label: "colour", width: 78, title: "colour code" },
     { key: "dmrRs", label: "rx slot", width: 78 },
     { key: "dmrTs", label: "tx slot", width: 78 },
@@ -50,10 +51,10 @@ export const COLUMNS: Record<Tab, Col[]> = {
     ZONE,
   ],
   P25: [RX, TX, { key: "nac", label: "NAC", width: 60, title: "hex; empty: the one heard, else 293" }, { key: "p25Tg", label: "talkgroup", width: 84 }, { key: "p25Id", label: "radio ID", width: 88 }, ZONE],
-  NXDN: [RX, TRANSMIT, { key: "rate", label: "rate", width: 92 }, { key: "trunk", label: "trunked", width: 92, title: "its part in a trunked system" }, ZONE],
+  NXDN: [RX, TX, { key: "rate", label: "rate", width: 92 }, { key: "trunk", label: "trunked", width: 92, title: "its part in a trunked system" }, ZONE],
   DPMR: [RX, TX, { key: "dpmrCc", label: "code", width: 78, title: "channel code" }, { key: "dpmrTo", label: "called ID", width: 92 }, ZONE],
   YSF: [RX, TX, ZONE],
-  DSTAR: [RX, TRANSMIT, ZONE],
+  DSTAR: [RX, TX, { key: "rpt", label: "repeater", width: 96, title: "callsign and module, VE3YYZ B" }, ZONE],
   M17: [RX, ZONE],
   TETRA: [RX, ZONE],
 };
@@ -63,8 +64,6 @@ function applies(c: Channel, key: ColKey): boolean {
   switch (key) {
     case "tx":
       return c.mode === "FM" ? !c.am : c.mode !== "M17" && c.mode !== "TETRA" && !(c.mode === "NXDN" && c.trunk);
-    case "transmit":
-      return !(c.mode === "NXDN" && c.trunk);
     case "rxTone":
       return !c.am;
     case "txTone":
@@ -73,6 +72,7 @@ function applies(c: Channel, key: ColKey): boolean {
     case "p25Tg":
     case "p25Id":
     case "dpmrTo":
+    case "rpt":
       return c.dmrTx;
     default:
       return true;
@@ -311,7 +311,7 @@ export const ChannelRow = memo(function ChannelRow({
           />
         );
       case "tx":
-        return TX_SPLIT.includes(c.mode) ? (
+        return (
           <TextCell
             col={key}
             label={label("transmit MHz")}
@@ -324,11 +324,7 @@ export const ChannelRow = memo(function ChannelRow({
             wrong="MHz, = for simplex, or a shift such as +5"
             title="empty: receive only. = for simplex, +5 or -0.6 for a shift"
           />
-        ) : (
-          transmit(label("transmit"))
         );
-      case "transmit":
-        return transmit(label("transmit"));
       case "details": {
         const text = summary(c);
         return (
@@ -338,7 +334,7 @@ export const ChannelRow = memo(function ChannelRow({
         );
       }
       case "zone":
-        return <TextCell col={key} label={label("zone")} value={c.zone ?? ""} format={String} parse={(s) => zoneName(s).trim()} onCommit={(z) => set({ zone: z || undefined })} placeholder="–" list="c62-zones" mono={false} />;
+        return <TextCell col={key} label={label("zone")} value={zoneText(c)} format={String} parse={parseZones} onCommit={(z) => set(zonePatch(c, z))} placeholder="–" list="c62-zones" mono={false} />;
       case "width":
         return (
           <SelectCell
@@ -388,9 +384,11 @@ export const ChannelRow = memo(function ChannelRow({
       case "nac":
         return <TextCell col={key} label={label("NAC")} value={c.p25Nac} format={nacText} parse={parseNac} onCommit={(v) => set({ p25Nac: v })} placeholder="any" wrong="hex, up to FFE" />;
       case "p25Tg":
-        return <TextCell col={key} label={label("talkgroup")} value={c.p25Tg ?? 0} format={plain} parse={intOrNone(65535)} onCommit={(v) => set({ p25Tg: v })} placeholder="settings" error={p25PairError(c, "p25Tg")} wrong="up to 65535" />;
+        return <TextCell col={key} label={label("talkgroup")} value={c.p25Tg ?? 0} format={plain} parse={intOrNone(65535)} onCommit={(v) => set({ p25Tg: v })} placeholder="settings" wrong="up to 65535" />;
       case "p25Id":
-        return <TextCell col={key} label={label("radio ID")} value={c.p25Id ?? 0} format={plain} parse={intOrNone(16777215)} onCommit={(v) => set({ p25Id: v })} placeholder="settings" error={p25PairError(c, "p25Id")} wrong="up to 16777215" />;
+        return <TextCell col={key} label={label("radio ID")} value={c.p25Id ?? 0} format={plain} parse={intOrNone(16777215)} onCommit={(v) => set({ p25Id: v })} placeholder="settings" wrong="up to 16777215" />;
+      case "rpt":
+        return <TextCell col={key} label={label("repeater")} value={c.rpt ?? ""} format={String} parse={parseRpt} onCommit={(v) => set({ rpt: v || undefined })} placeholder="settings" wrong="callsign, a space and the module A to H: VE3YYZ B" />;
       case "rate":
         return <SelectCell col={key} label={label("rate")} value={c.nxdn96 ? "96" : "48"} options={[["48", "NXDN48"], ["96", "NXDN96"]]} onChange={(v) => set({ nxdn96: v === "96" || undefined })} />;
       case "trunk":
@@ -407,20 +405,6 @@ export const ChannelRow = memo(function ChannelRow({
         return <TextCell col={key} label={label("called ID")} value={c.dpmrTo ?? 0} format={dpmrText} parse={parseDpmr} onCommit={(v) => set({ dpmrTo: v })} placeholder="settings" wrong="seven digits, * at the end for a talkgroup" />;
     }
   };
-
-  const transmit = (label: string) => (
-    <label className="flex h-7 cursor-pointer items-center gap-1.5 px-1.5 text-xs text-muted-foreground">
-      <input
-        type="checkbox"
-        data-col="transmit"
-        aria-label={label}
-        checked={c.dmrTx}
-        onChange={(e) => set(withTransmit(c, e.target.checked))}
-        className="cursor-pointer accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-      />
-      {c.dmrTx ? "simplex" : "rx only"}
-    </label>
-  );
 
   return (
     <tr

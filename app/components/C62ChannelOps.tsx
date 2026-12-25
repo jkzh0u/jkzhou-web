@@ -1,4 +1,4 @@
-import { newChannel, type Channel, type ChannelList, type Mode } from "@/lib/c62/chlistModel";
+import { newChannel, newUid, withZones, zonesIn, type Channel, type ChannelList, type Mode } from "@/lib/c62/chlistModel";
 
 /* The channels tab's bookkeeping, without React. Every channel has an id for
    as long as the editor is open: what is ticked, picked or dragged is kept by
@@ -59,12 +59,15 @@ export function travel(doc: Doc, tab: Tab, way: "undo" | "redo"): { doc: Doc; ta
   };
 }
 
-/** Channels put in before index at; added: their ids */
+/** Channels put in before index at; added: their ids. A copy of one that is
+ *  still there gets a uid of its own, so it doesn't share its privacy keys;
+ *  one cut and pasted back keeps them. */
 export function insertAt(doc: Doc, at: number, cs: Channel[]): Rows & { added: number[] } {
   const added = cs.map((_, i) => doc.next + i);
   const channels = [...doc.list.channels];
   const ids = [...doc.ids];
-  channels.splice(at, 0, ...cs);
+  const there = new Set(channels.map((c) => c.uid));
+  channels.splice(at, 0, ...cs.map((c) => (there.has(c.uid) ? { ...c, uid: newUid() } : c)));
   ids.splice(at, 0, ...added);
   return { channels, ids, added };
 }
@@ -122,12 +125,12 @@ export function dropOn(ids: number[], moving: Set<number>, from: number, over: n
 
 export const NARROW: Mode[] = ["NXDN", "P25", "DSTAR", "YSF", "DPMR"];
 export const freshChannel = (mode: Mode, zone?: string): Channel => ({ ...newChannel(mode), zone, width: NARROW.includes(mode) ? 12500 : 25000 });
-/** A channel in another mode: its name, frequency and zone stay */
-export const inMode = (c: Channel, mode: Mode): Channel => (c.mode === mode ? c : { ...freshChannel(mode, c.zone), name: c.name, rx: c.rx });
+/** A channel in another mode: its name, frequency and zones stay */
+export const inMode = (c: Channel, mode: Mode): Channel => (c.mode === mode ? c : withZones({ ...freshChannel(mode), name: c.name, rx: c.rx }, zonesIn(c)));
 
 /* What a CPS_CHANNEL line can't hold: a channel read as one and given any of
    these is no longer written as one, or it would be lost */
-const OWN_FIELDS: (keyof Channel)[] = ["dmrTx", "key", "trunk", "nxdn96", "p25Tg", "p25Id", "dmrCc", "dmrTs", "dmrRs", "p25Nac", "p25TxHz", "dpmrCc", "dpmrTo"];
+const OWN_FIELDS: (keyof Channel)[] = ["dmrTx", "key", "trunk", "nxdn96", "p25Tg", "p25Id", "dmrCc", "dmrTs", "dmrRs", "p25Nac", "p25TxHz", "dpmrCc", "dpmrTo", "rpt"];
 export function patched(c: Channel, v: Partial<Channel>): Channel {
   const own = c.cps && OWN_FIELDS.some((k) => k in v && v[k] !== c[k]);
   return { ...c, ...v, ...(own ? { cps: false } : {}) };
@@ -143,10 +146,8 @@ export function withTransmit(c: Channel, on: boolean): Partial<Channel> {
 export function txOf(c: Channel): number {
   if (c.mode === "FM") return c.tx;
   if (!c.dmrTx) return 0;
-  return TX_SPLIT.includes(c.mode) && c.p25TxHz ? c.p25TxHz : c.rx;
+  return c.p25TxHz || c.rx;
 }
-/** Modes with a transmit frequency of their own; the other digital ones are simplex */
-export const TX_SPLIT: Mode[] = ["FM", "P25", "YSF", "DPMR"];
 export function withTx(c: Channel, hz: number): Partial<Channel> {
   if (c.mode === "FM") return { tx: hz };
   return hz ? { dmrTx: true, p25TxHz: hz === c.rx ? 0 : hz } : { dmrTx: false, p25TxHz: 0 };

@@ -770,16 +770,31 @@ function drawFm(g: Gfx, d: ScreenData, f: Frame) {
 function drawM17(g: Gfx, d: ScreenData, f: Frame) {
   const st = d.st;
   const tx = st.tx === "1";
-  const call = !tx && !!st.src;
+  const call = !!st.src;
   const memory = st.vm === "1";
   const dst = st.m17d || "ALL";
+  if (tx) {
+    // Transmitting: the other modes' card
+    callCard(g, {
+      label: "TRANSMITTING",
+      labelColor: TX,
+      state: null,
+      stateColor: TX,
+      dst,
+      dstColor: TX,
+      src: d.set?.call || "no callsign",
+      place: `CAN ${n(d.set?.can)}  ${memory ? (st.ch || "").slice(0, 16) : mhz5(n(st.txf) || n(st.f))}`,
+    });
+    meter(f, "PWR", 0, "MIC", 0, true);
+    return;
+  }
   // The mode is on the status bar
   pieces(g, LINE1 + 2, "u6", [
     [`CAN ${n(d.set?.can)}`, MUTED],
     [`to ${dst}`, DETAIL],
     [power(st), MUTED],
   ]);
-  const hz = tx ? n(st.txf) || n(st.f) : n(st.f);
+  const hz = n(st.f);
   const freq = mhz5(hz);
   const slevel = rssiToSlevel(n(st.r));
   let text: string;
@@ -795,22 +810,17 @@ function drawM17(g: Gfx, d: ScreenData, f: Frame) {
     else if (st.rf) text = `to ${st.dst ?? ""}  ${st.rf}`;
     else text = `to ${st.dst ?? ""}  S${slevel}`;
   } else {
-    const color = tx ? TX : WHITE;
     if (memory) {
-      bigLine(g, BIG_Y, "u16", 0, null, color, st.ch || "", color);
+      bigLine(g, BIG_Y, "u16", 0, null, WHITE, st.ch || "", WHITE);
       text = `Ch ${st.cn ?? ""}  ${freq}`;
     } else {
-      bigFreq(g, BIG_Y, hz, color);
+      bigFreq(g, BIG_Y, hz, WHITE);
       text = stepText(st);
-    }
-    if (tx) {
-      text = `TX to ${dst}`;
-      smallColor = TX;
     }
   }
   smallLine(g, SMALL_Y, smallColor, cut(g, "u8", text, SCREEN_W - 2 * PAD));
-  if (!tx && !call && st.rx === "1") raise(f, 1);
-  meter(f, "SIG", slevel, "MIC", 0, tx);
+  if (!call && st.rx === "1") raise(f, 1);
+  meter(f, "SIG", slevel, "MIC", 0, false);
 }
 
 /** _ui_mdHeader(): under the status bar, the channel number or VFO and the
@@ -1088,10 +1098,10 @@ function drawDv(g: Gfx, d: ScreenData, f: Frame) {
       labelColor: TX,
       state: null,
       stateColor: TX,
-      dst: dstar ? "CQCQCQ" : "ALL",
+      dst: dstar ? st.tur || "CQCQCQ" : "ALL",
       dstColor: TX,
       src: (d.set?.call || "N0CALL").slice(0, 10),
-      place: `${name}  ${memory ? (st.ch || "").slice(0, 16) : mhz5(n(st.f))}`,
+      place: dstar && st.trpt ? `via ${st.trpt}  ${mhz5(n(st.f))}` : `${name}  ${memory ? (st.ch || "").slice(0, 16) : mhz5(n(st.f))}`,
     });
     meter(f, "PWR", 0, "MIC", 0, true);
     return;
@@ -1362,7 +1372,7 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
     const c: Card = {
       // Joined mid-call, the called party not heard yet: not claimed to be a
       // group or a private call
-      label: st.alarm === "1" ? "ALARM CALL" : !st.dst ? "CALL" : group ? "GROUP CALL" : "PRIVATE CALL",
+      label: st.alarm === "1" ? "ALARM CALL" : !st.dst || (!group && st.gk === "0") ? "CALL" : group ? "GROUP CALL" : "PRIVATE CALL",
       labelColor: col(!st.dst ? MUTED : group ? GROUP : HEARD),
       state: "Idle",
       stateColor: col(MUTED),
@@ -1562,7 +1572,7 @@ function redLabel(d: ScreenData, f: Frame) {
   const own: Record<string, string | null> = {
     "0": "Replay", "1": "Monitor", "2": "Reverse", "3": st.m === "T" ? "Search" : "Scan",
     "4": "D-Watch", "5": "Power", "6": "Lock", "7": "Scope", "8": null, "9": "Torch",
-    "10": "Hold", "11": "A/B", "12": "Step", "13": "Zones", "14": "Keep f", "16": "Finder", "17": "Tone",
+    "10": "Hold", "11": "A/B", "12": "Step", "13": "Zones", "14": "Keep f", "16": "Finder", "17": "Tone", "18": "Skip",
   };
   if (st.rd in own) return own[st.rd];
   return st.vm === "1" ? "VFO" : "Memory";

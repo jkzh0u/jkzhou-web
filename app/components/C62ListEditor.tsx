@@ -535,7 +535,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
 
   const main: Item[] = [
     { id: "channels", label: "channels", count: list.channels.length },
-    { id: "zones", label: "zones", count: zonesOf(list.channels).length },
+    { id: "zones", label: "zones", count: zonesOf(list).length },
     { id: "systems", label: "trunked systems", count: systemsOf(list.channels).length },
   ];
   const names: Item[] = [

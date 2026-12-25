@@ -36,8 +36,8 @@ export const manual: ManualSection[] = [
           columns: ["key", "what it does"],
           rows: [
             ["{green} top left", "open the menu. confirm."],
-            ["{red} top right", "back or cancel. on the main screen, it does something different in each mode (see below)."],
-            ["{up} {down} round key", "up and down: step the frequency, change channel or scroll."],
+            ["{red} top right", "back or cancel. on the main screen: switch between VFO and memory mode. hold: scan. Menu › Settings › Custom Keys gives it other actions."],
+            ["{up} {down} round key", "up and down: step the frequency, change channel or scroll. hold, in memory mode: go from zone to zone."],
             ["P1", "opens the zones list to pick one. hold: torch on or off, even with the screen asleep. Menu › Settings › Custom Keys gives P1 a short and a long press, each any action."],
             ["P2", "replay the last transmission. press again for the one before. hold: talkgroup hold. Menu › Settings › Custom Keys gives P2 a short and a long press, each any action."],
             ["{side} below the PTT", "hold it and press a number for a shortcut."],
@@ -51,12 +51,12 @@ export const manual: ManualSection[] = [
         table: {
           columns: ["key", "what it does"],
           rows: [
-            ["{5}", "change mode: FM → M17 → T (TETRA) → D (DMR) → N (NXDN) → P (P25)"],
+            ["{5}", "change mode: FM → M17 → T (TETRA) → D (DMR) → N (NXDN) → P (P25) → S (D-STAR) → Y (YSF) → R (dPMR)"],
             ["{6}", "transmit power"],
             ["{7} / {8}", "brightness down / up"],
             ["{9}", "lock or unlock the keypad"],
             ["{1} / {2} / {3}", "FM: tone on/off, tone down, tone up"],
-            ["{4}", "FM: 12.5 or 25 kHz bandwidth"],
+            ["{4}", "FM: 12.5 kHz, 25 kHz or AM. D: the timeslot"],
           ],
         },
       },
@@ -71,17 +71,17 @@ export const manual: ManualSection[] = [
         table: {
           columns: ["page", "what's on it"],
           rows: [
-            ["General", "callsign, boot message (a line of your own under the splash), step (1 to 100 kHz, 7.5 kHz included), mode change (the VFO keeps its frequency when you change mode, or each mode goes back to its own), low battery warning (a percentage, 0 off), the modes on or off"],
-            ["Display", "brightness, contrast, timers"],
-            ["Sound", "speaker boost, boot sound (Motorola, Arpeggio, Data burst, Three beeps, Beep, Off), key beep, talk permit, roger beep, voice, phonetic"],
-            ["Custom Keys", "key map, P1 short and long, P2 short and long (replay, monitor, reverse, scan, dual-watch, power, key lock, spectrum, torch, TG hold, dual-watch a/b, step size, zones, keep freq, nothing; monitor and reverse last while held), macro latch, auto lock (seconds without a key, 0 off)"],
-            ["Transmit", "offset, direction, talk permit, roger beep, VOX, VOX delay, TX timeout (30 s to 5 min: transmit stops with a beep, let go of PTT to key up again)"],
-            ["Scan", "resume, modes, scan from / to / step, dual-watch, watch freq"],
-            ["the modes", "TETRA, M17, FM, DMR, NXDN, P25"],
+            ["General", "callsign, D-STAR repeater and D-STAR to (see [D-STAR](#dstar)), boot message (a line of your own under the splash), step (1 to 100 kHz, 7.5 kHz included), mode change (the VFO keeps its frequency when you change mode, or each mode goes back to its own), low battery warning (at that charge, four loud tones and a note; 0 off), the modes on or off"],
+            ["Display", "brightness, contrast, timers, keypad light"],
+            ["Sound", "speaker boost, boot sound (Motorola, Arpeggio, Data burst, Three beeps, Beep, Off), key beep, talk permit, roger beep, scrambler, voice squelch, voice, phonetic"],
+            ["Custom Keys", "key map, P1 short and long, P2 short and long, red short and long (replay, monitor, reverse, scan, dual-watch, power, key lock, spectrum, torch, TG hold, dual-watch a/b, step size, zones, keep freq, chan/VFO, TETRA finder, tone scan, skip in scan, nothing; monitor and reverse last while held), macro latch, auto lock (seconds without a key, 0 off)"],
+            ["Transmit", "transmit (off: never, in any mode), offset, direction, mic gain (your voice in the digital modes, not FM: normal, or -12 to +12 dB in 3 dB steps), talk permit, roger beep, VOX, VOX delay, TX timeout (30 s to 5 min: transmit stops with four loud tones, let go of PTT to key up again)"],
+            ["Scan", "resume, modes, scan from / to / step, skipped channels, dual-watch, watch freq"],
+            ["the modes", "TETRA, M17, FM, DMR, NXDN, P25, dPMR"],
             ["System", "time and date, GPS, default settings"],
           ],
         },
-        note: "monitor opens the squelch while P2 is held. reverse listens on the transmit frequency while held.",
+        note: "monitor opens the squelch while the key is held. reverse listens on the transmit frequency while held. turn mic gain up if others hear you too quietly, down if you sound distorted. the [console](/projects/c62/listen) can [back up the settings](#settings-backup).",
       },
       {
         id: "frequency",
@@ -105,8 +105,10 @@ export const manual: ManualSection[] = [
           "ordinary analog radio, such as GMRS, ham repeaters and simplex.",
           "{red} switches between VFO and your FM channels.",
           "{0} opens the call history: what was heard, newest first. in memory mode, once you've typed a first digit, {0} is a digit, so you can still go to channel 10.",
-          "long {0} scans: your channels in memory mode, or the band in VFO mode. set the squelch above off first, or it stops on the first channel. {up} / {down} change direction, PTT talks on the channel it stopped on, and any other key stops it.",
-          "long {*} is fast copy: key up another radio right next to this one. the C62 shows its frequency and tone, and {green} keeps them. it works in D, N and P too, for the frequency only.",
+          "long {0} scans: your channels in memory mode, or the band you're in in VFO mode (18 to 137, 137 to 174, 174 to 400, 400 to 480 or 480 to 600 MHz). set the squelch above off first, or it stops on the first channel. {up} / {down} change direction, PTT talks on the channel it stopped on, and any other key stops it.",
+          "to skip a channel, press {#} when a memory scan stops on it. the scan goes on and passes over it from then on, even after you turn the radio off. the key action skip in scan does the same on any memory channel, and pressing it again puts the channel back. Menu › Settings › Scan › Skipped channels shows how many there are (48 at most), and {green} there clears them all.",
+          "long {*} is fast copy: key up another radio right next to this one. the C62 shows its frequency and tone, and {green} keeps them. it works in D, N and P too.",
+          "Menu › Settings › FM › Tone scan finds the tone or code a station sends, and {green} sets it.",
           "side key + {0} opens the spectrum view: the band around you as bars, with a colour waterfall of the last sweeps under them, newest on top. a short burst, like a DMR radio keying up, stays visible there after the bars drop.",
           "the frequency (the channel name in memory mode) turns green when the squelch opens and red while you transmit. line 1 shows the bandwidth, tones, repeater shift and power. Receiving S9 under the frequency shows signal strength while the squelch is open.",
           "SIG is the signal, with an amber tick where the squelch opens. SQL is your squelch setting, and shows MIC while you transmit.",
@@ -125,7 +127,7 @@ export const manual: ManualSection[] = [
           rows: [
             ["Dual-Watch", "on or off"],
             ["Watch freq", "the second frequency. {green}, then type it without the point (4625625 is 462.5625 MHz), or {up} / {down} from the one you're on. {0} clears it"],
-            ["Scan from / Scan to", "the range the VFO scan covers. not set: the band's start or end"],
+            ["Scan from / Scan to", "the range the VFO scan covers, both ends in the same band. not set: the band's start or end"],
             ["Scan step", "the VFO step, or 1 to 100 kHz"],
           ],
         },
@@ -133,12 +135,12 @@ export const manual: ManualSection[] = [
       },
       {
         id: "channel-edit",
-        title: "channel edit",
+        title: "programming: editing your list on the radio",
         paragraphs: [
-          "Menu › Channel edit keeps up to 200 of your own channels on the radio, M1 to M200, in any mode: FM, DMR, NXDN, P25, TETRA and M17. they come after the channel list's channels in memory mode, and stay through new firmware and channel lists.",
-          "{up} / {down} go through the slots, {*} / {#} jump ten. {green} on a slot shows what you can do with it: edit, go to channel, replace with current (the channel or VFO you're on, with its codes), or delete ({green} twice). an empty slot offers a new channel or save current here.",
-          "in the form, {up} / {down} pick a row. {green} on a row lets you change it with {up} / {down}, and {green} again when done. {green} on name types a name. on RX, TX or TX talkgroup, type the number with the keypad and press {green}: 44600625 is 446.00625 MHz. save to M5 at the bottom writes it, and {red} leaves without saving.",
-          "FM channels keep their width, power and tones. DMR and NXDN channels keep the colour code or RAN to receive and send, and the talkgroup to call. M17 keeps its CAN. these become the radio's settings when you go to the channel.",
+          "Menu › Programming changes the [channel list](/projects/c62/channels) you flashed, on the radio itself: channels, zones and contacts.",
+          "Channels lists the modes, then that mode's channels. {green} on one offers edit, add, delete ({green} twice) and move up or down. in the form, type numbers straight away: 44600625 is 446.00625 MHz. the Zones row picks the zones it's in.",
+          "Zones makes, renames and deletes zones, and adds or takes out their channels. Contacts holds the names for DMR, TETRA talkgroups (GSSI) and radios (ISSI), NXDN and P25. NXDN and P25 names can only be renamed.",
+          "Save list writes your changes and restarts the radio, about 2 seconds. Restore flashed list goes back to the list you flashed. flashing a different list drops the changes made on the radio.",
         ],
       },
       {
@@ -149,6 +151,7 @@ export const manual: ManualSection[] = [
           "while listening, the screen shows the location you're receiving, the frequency, and the last call heard.",
           "during a call it shows, from the top: the talkgroup, large. who is talking. where (the cell's location). talk time, or a lock and Encrypted (named, but not played).",
           "bars at the bottom: SIG is signal strength. DEC is how cleanly it decodes. green is good. when DEC is red, audio breaks up even if SIG looks fine.",
+          "Menu › TETRA finder looks for networks: nearby, in a range you type, or on all the TETRA bands.",
           "an alarm call turns the screen red and beeps 3 times. the green LED on top is lit while the radio is locked to a cell.",
         ],
         table: {
@@ -157,7 +160,7 @@ export const manual: ManualSection[] = [
             ["{#}", "next talkgroup filter", "hold this talkgroup: only its calls play. again to release."],
             ["{*}", "previous talkgroup filter", "switch line 1 between the last call and the signal figures"],
             ["{0}", "recent and saved calls", "search for the best signal now"],
-            ["{red}", "during a call, stop it (its talkgroup stays quiet until it ends). otherwise close a message or notice on the screen, or with none, search for the best signal", "switch between VFO and your TETRA channels"],
+            ["{red}", "during a call, stop it (its talkgroup stays quiet until it ends). otherwise close a message or notice on the screen, or with none, switch between VFO and your channels", "search for the best signal now"],
           ],
         },
       },
@@ -165,7 +168,7 @@ export const manual: ManualSection[] = [
         id: "m17-screen",
         title: "M17",
         paragraphs: [
-          "the open digital ham mode, built in from OpenRTX. calls show the caller's callsign. set your callsign in Menu › Settings › General (D-STAR and YSF send it too) and the destination in Menu › Settings › M17.",
+          "the open digital ham mode, built in from OpenRTX. calls show the caller's callsign. set your callsign in Menu › Settings › General (D-STAR and YSF send it too) and press {#} on the main screen to type who you call ({#} again for everyone).",
         ],
       },
     ],
@@ -179,7 +182,7 @@ export const manual: ManualSection[] = [
         title: "overview",
         paragraphs: [
           "receives DMR, on amateur repeaters and business and public-service radios. you see who is calling whom.",
-          "to transmit or hear DMR voice, you need to build the firmware yourself: the voice codec is patented, so the released firmware leaves it out. see [transmitting](#dmr-tx) below.",
+          "the released firmware plays DMR voice and transmits: see [transmitting](#dmr-tx) below. the voice codec is patented, so whether you may use it where you live is up to you.",
           "while listening: grey listening means no DMR heard yet. once something's heard, line 1 shows the last call and how long ago, plus the colour code (CC) in green. in VFO mode, each timeslot's state shows below the frequency: TS1 call, TS2 idle.",
           "during a call: the talkgroup (TG 3020) or the radio being called (To 3027001), large, in blue. the ID of the radio talking. timeslot, colour code, and late if you joined after the call started. talk time, or Encrypted in orange, or Emergency in red.",
           "calls you join halfway are still named within about half a second. a finished call stays on screen for 3 seconds.",
@@ -191,7 +194,7 @@ export const manual: ManualSection[] = [
             ["{*}", "show only the colour code being heard, or any again"],
             ["{0}", "call history"],
             ["{red}", "stop the call you're hearing"],
-            ["long {*}", "fast copy: key up a radio next to this one, and {green} puts its frequency in the DMR VFO"],
+            ["long {*}", "fast copy: key up a radio next to this one, and {green} puts its frequency, colour code and talkgroup in the DMR VFO"],
           ],
         },
         note: "filters that are hiding calls show in yellow, top left. to set them from the menu: Menu › Settings › DMR.",
@@ -227,9 +230,8 @@ export const manual: ManualSection[] = [
       },
       {
         id: "dmr-tx",
-        title: "transmitting (your own build)",
+        title: "transmitting",
         paragraphs: [
-          "the released firmware can't transmit DMR. build the firmware yourself with -DC62_DMR_TX=ON -DC62_DMR_VOICE=ON (without the voice option, the other radio hears silence). see build your own on the [flashing page](/projects/c62/flashing).",
           "it talks radio to radio (simplex), not through a repeater, and always to a talkgroup. it's been tested with a commercial DMR radio, which decodes it.",
           "PTT transmits on the VFO or on a DMR_CHANNEL from your channel list. CPS_CHANNEL channels, and a DMR_CHANNEL ending in RX_ONLY, are receive only.",
           { code: "DMR_CHANNEL(\"DMR Simplex\", 441000000, \"\")\nDMR_CHANNEL(\"Mall security\", 461287500, \"\", RX_ONLY)" },
@@ -238,13 +240,13 @@ export const manual: ManualSection[] = [
         table: {
           columns: ["setting", "what to set"],
           rows: [
-            ["Radio ID", "your own DMR ID. type it with the number keys, {green} to keep. until you set it, the radio sends 37271."],
+            ["Radio ID", "your own DMR ID. type it with the number keys, {green} to keep. until you set it, the radio sends 1."],
             ["Talkgroup", "the talkgroup you call. the other radio must be listening to it."],
             ["TX colour code", "must match the other radio, usually 1."],
             ["Power", "1, 2.5 or 5 W."],
           ],
         },
-        note: "talk permit, roger beep, VOX and TX timeout are in Menu › Settings › Transmit, for every mode. the radio transmits on any frequency you tune. transmit only where your licence allows.",
+        note: "talk permit, roger beep, VOX and TX timeout are in Menu › Settings › Transmit, for every mode. the radio transmits from 137 to 174 and 400 to 480 MHz, and shows NO TX elsewhere. transmit only where your licence allows.",
       },
       {
         id: "dmr-notes",
@@ -264,7 +266,7 @@ export const manual: ManualSection[] = [
         id: "nxdn-screen",
         title: "overview",
         paragraphs: [
-          "receives NXDN48, used by business and rail radio networks (Kenwood NEXEDGE, Icom IDAS). you see who is calling whom. like DMR, voice and transmit need [your own build](#nxdn-tx).",
+          "receives NXDN48 and NXDN96, used by business and rail radio networks (Kenwood NEXEDGE, Icom IDAS). you see who is calling whom, hear it, and can [transmit](#nxdn-tx).",
           "during a call: the talkgroup or unit being called, large. the unit talking. the RAN (the network's colour code). talk time, or Encrypted (named, not played).",
           "on a NEXEDGE trunked control channel, line 1 says NXDN CC, and the radio follows each call to its frequency and comes back after. put the system's other frequencies in your channel list too: it learns which is which, and remembers it after you switch off.",
           "a system with several sites (like OnQ): mark each site's control channels CC and its traffic channels TRUNK, the CC lines first. the radio then roams to the strongest site by itself when the one it's on fades. long {0} on a control channel searches now.",
@@ -275,6 +277,7 @@ export const manual: ManualSection[] = [
         table: {
           columns: ["setting", "Menu › Settings › NXDN"],
           rows: [
+            ["Rate", "NXDN48 or NXDN96, for the VFO. a channel has its own"],
             ["RAN", "any, or 0 to 63: hide calls on other RANs"],
             ["Follow calls", "on, or off to stay on the control channel"],
             ["Encrypted", "show or hide"],
@@ -284,10 +287,9 @@ export const manual: ManualSection[] = [
       },
       {
         id: "nxdn-tx",
-        title: "voice and transmitting (your own build)",
+        title: "transmitting",
         paragraphs: [
-          "voice: build with -DC62_DMR_VOICE=ON (the same codec as DMR). transmit: add -DC62_DMR_TX=ON -DC62_NXDN_TX=ON. see build your own on the [flashing page](/projects/c62/flashing).",
-          "PTT sends a group call on the VFO, or on an NXDN_CHANNEL ending in TX. set TX RAN, Talkgroup and Unit ID in Menu › Settings › NXDN.",
+          "PTT sends a group call on the VFO, or on an NXDN_CHANNEL ending in TX. set TX RAN, Talkgroup and Unit ID in Menu › Settings › NXDN. NXDN96 hasn't been tested on air yet.",
           { code: "NXDN_CHANNEL(\"NXDN Simplex\", 441000000, TX)" },
         ],
       },
@@ -299,9 +301,9 @@ export const manual: ManualSection[] = [
     pages: [
       {
         id: "p25-screen",
-        title: "overview (receive only)",
+        title: "overview",
         paragraphs: [
-          "receives P25, used by public safety, transit and utility networks, such as Metrolinx GO. Phase 1 on conventional channels and trunked control channels, and Phase 2 (two calls per frequency) on trunked voice channels. you see who is calling whom. voice needs [your own build](#p25-voice).",
+          "receives P25, used by public safety, transit and utility networks, such as Metrolinx GO. Phase 1 on conventional channels and trunked control channels, and Phase 2 (two calls per frequency) on trunked voice channels. you see who is calling whom, and hear it.",
           "during a call: the talkgroup, large. the unit talking. the NAC (the network's access code). talk time, or Encrypted (named, not played).",
           "on a trunked control channel, line 2 says P25 trunked, with Ph2 if the site has Phase 2. the radio follows each call to its voice channel and comes back when it ends. the system sends its own channel plan, so you only need the control channels in your list.",
           "a Phase 2 call shows Ph2 TS1 or TS2 and its frequency on line 3. the talker updates mid-call, and a call to a higher priority talkgroup takes over.",
@@ -338,17 +340,10 @@ export const manual: ManualSection[] = [
         },
       },
       {
-        id: "p25-voice",
-        title: "voice (your own build)",
-        paragraphs: [
-          "the released firmware shows P25 calls but plays them silent: the voice codec is left out with DMR's. build with -DC62_DMR_VOICE=ON to hear them. see build your own on the [flashing page](/projects/c62/flashing).",
-        ],
-      },
-      {
         id: "p25-tx",
         title: "transmitting",
         paragraphs: [
-          "PTT in P mode sends a P25 Phase 1 group call, radio to radio, on the VFO or a P25 channel that isn't receive only. it hasn't been tested with a real P25 radio yet.",
+          "PTT in P mode sends a P25 Phase 1 group call, on the VFO or a P25 channel that isn't receive only. it hasn't been tested with a real P25 radio yet.",
           "set it up in Menu › Settings › P25, or pick a talkgroup in Menu › Contacts:",
         ],
         table: {
@@ -359,13 +354,13 @@ export const manual: ManualSection[] = [
             ["Power", "1, 2.5 or 5 W"],
           ],
         },
-        note: "the radio transmits on any frequency you tune. transmit only where your licence allows.",
+        note: "the radio transmits from 137 to 174 and 400 to 480 MHz. transmit only where your licence allows.",
       },
     ],
   },
   {
     id: "dstar-ysf",
-    heading: "S and Y: D-STAR and YSF",
+    heading: "S, Y and R: D-STAR, YSF and dPMR",
     pages: [
       {
         id: "dstar",
@@ -374,8 +369,17 @@ export const manual: ManualSection[] = [
           "S mode receives D-STAR, the ICOM digital voice used on many ham repeaters. long {5} steps through the modes to it.",
           "a call shows who it's for (CQCQCQ for everyone) large, the caller's callsign and suffix below, and the repeater it came through. the message the caller set (20 characters) goes on the top line once it's in.",
           "if you tune in mid-call, the callsign comes from the data sent along with the voice: it can take a second or two, and the screen says late.",
-          "{red} during a call silences it until it ends. the radio only receives in S mode: PTT does nothing.",
+          "{red} during a call silences it until it ends.",
+          "PTT transmits in VFO, or on a channel with TX in your list, from the callsign in Menu › Settings › General. a channel can have its own repeater, with its input frequency in TX(hz):",
+          { code: "DSTAR_CHANNEL(\"VE3YYZ\", 442050000, TX(447050000), RPT(\"VE3YYZ B\"))" },
         ],
+        table: {
+          columns: ["setting", "Menu › Settings › General"],
+          rows: [
+            ["D-STAR repeater", "the repeater to go through: its callsign, a space and its module letter, as VE3YYZ B. empty: direct. a channel's own RPT comes first"],
+            ["D-STAR to", "who you call: a callsign, or a repeater command such as E (echo), U (unlink) or REF001CL (link to reflector 1, module C). empty: CQCQCQ, everyone"],
+          ],
+        },
       },
       {
         id: "ysf",
@@ -383,9 +387,18 @@ export const manual: ManualSection[] = [
         paragraphs: [
           "Y mode receives Yaesu System Fusion (C4FM). it plays the digital voice DN mode that most Yaesu radios use, and shows the caller, who it's for (usually ALL) and the DG-ID.",
           "calls in the full rate VW mode show their callsigns but aren't played.",
-          "{red} during a call silences it until it ends. the radio only receives in Y mode: PTT does nothing.",
+          "{red} during a call silences it until it ends.",
+          "PTT calls ALL in DN mode, in VFO or on a channel with TX in your list. for a repeater, give the channel its input frequency with TX(hz).",
         ],
-        note: "neither mode has been tested on air yet.",
+      },
+      {
+        id: "dpmr",
+        title: "dPMR",
+        paragraphs: [
+          "R mode is dPMR, used by Europe's licence-free dPMR446 radios and some business radios. a call shows who is called, the caller and the channel code.",
+          "PTT sends clear speech, in VFO or on a channel with TX in your list. set the channel code, called ID and own ID in Menu › Settings › dPMR.",
+        ],
+        note: "dPMR and D-STAR through a repeater haven't been tested on air yet.",
       },
     ],
   },
@@ -399,8 +412,16 @@ export const manual: ManualSection[] = [
         paragraphs: [
           "plug in the programming cable with the radio on (not in burn mode), open the [console](/projects/c62/listen) in Chrome or Edge and press connect.",
           "you hear the radio live, see the calls, talkgroups and radios it hears, and get an exact copy of its screen with its keys, so you can use the radio from the page. settings can be changed there too.",
-          "hold to talk (or the space bar) transmits from your computer's microphone in FM.",
+          "hold to talk (or the space bar) transmits from your computer's microphone, in FM and DMR.",
           "nothing leaves your computer.",
+        ],
+      },
+      {
+        id: "settings-backup",
+        title: "back up your settings",
+        paragraphs: [
+          "on the console's settings page, download a backup saves the radio's settings as a file. open a backup shows which ones differ from the radio: look them over, then save.",
+          "it holds the settings only. your channels are in the [channel list](/projects/c62/channels).",
         ],
       },
     ],
@@ -418,7 +439,6 @@ export const manual: ManualSection[] = [
           "in the TETRA list, {green} opens a call. on a saved call, {green} plays it, and holding {green} twice deletes the recording.",
           "to keep a mode's calls, turn on Save calls in its page of Menu › Settings.",
           "P2 anywhere replays what was just received. the radio keeps the last 30 seconds. the call history is lost at power off, and TETRA's saved calls stay.",
-          "DMR replays are silent in the released firmware, because it has no DMR voice.",
         ],
       },
     ],

@@ -61,7 +61,7 @@ export const projects: Project[] = [
         paragraphs: [
           "the [piSDR](/projects/sdr) I made was bulky and wasn't practical. I wanted the same thing in a handheld radio I could carry around.",
           "I came across Wojciech Kaczmarski's [blog article](https://m17project.org/2026/10/27/an-unmodified-c62-can-not-decode-tetra-or-can-it/) about how a cheap C62 can be used to monitor TETRA. the software was a proof of concept, and it didn't support multiple carrier frequencies. this fork of the firmware adds that.",
-          "then it became much more than just a TETRA monitor. I realized how powerful the C62 could be and started implementing new features. currently there is FM, DMR (rx, and tx if you build it yourself), TETRA (rx), and more to come.",
+          "then it became much more than just a TETRA monitor. I realized how powerful the C62 could be and started implementing new features. currently there is FM, DMR, M17, NXDN, P25, D-STAR, YSF and dPMR (rx and tx), TETRA (rx), and more to come.",
           "the software is still a work in progress, there are bugs that need to be fixed.",
         ],
       },
@@ -89,8 +89,8 @@ export const projects: Project[] = [
         paragraphs: [
           "the C62's radio chip, the BK4819, is an FM transceiver that knows nothing about digital modes. Super62 turns off its audio processing, so the main processor gets the raw FM discriminator output at 48,000 samples a second, and every digital mode is decoded in software from that. a discriminator outputs the signal's frequency. for the FSK modes (DMR, M17, NXDN) that is the data, since each symbol is one of four tones.",
           "TETRA is pi/4-DQPSK, where the data is the carrier's phase turn each symbol. summing the discriminator's output over one symbol gives exactly that. a timing loop, a level fit and a small equalizer clean it up, and libtetra turns the soft bits into cell info, talkgroups and messages. [OpenACELP](https://github.com/sp5wwp/OpenACELP) decodes the speech. when the signal weakens, the radio measures the neighbour cells the network broadcasts and moves to a stronger one.",
-          "DMR is 4FSK at 4,800 symbols a second. the decoder finds the 48-bit sync pattern in each burst, which also sets its decision levels, and mbelib-neo decodes the AMBE+2 voice frames. transmit runs backwards, with the bursts fed to the BK4819's FM modulator as if they were audio. AMBE+2 is patented, so released binaries are receive-only and silent. to transmit, build it yourself.",
-          "M17 comes from OpenRTX unchanged. NXDN is in testing and not released.",
+          "DMR is 4FSK at 4,800 symbols a second. the decoder finds the 48-bit sync pattern in each burst, which also sets its decision levels, and mbelib-neo decodes the AMBE+2 voice frames. transmit runs backwards, with the bursts fed to the BK4819's FM modulator as if they were audio. AMBE+2 is patented, so whether you may use it where you live is up to you.",
+          "M17 comes from OpenRTX. dPMR hasn't been tested on air yet.",
         ],
       },
       {

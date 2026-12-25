@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { readBackup, writeBackup } from "@/lib/c62/settingsBackup";
 import { Button } from "@/app/components/ui/button";
 import { Switch } from "@/app/components/ui/switch";
 import { dpmrIdWord, dpmrParseId } from "@/lib/c62/dpmrId";
@@ -21,7 +22,7 @@ type Setting =
   | { key: string; label: string; kind: "mhz"; hint?: string }
   // a dPMR ID: typed as it is dialled, sent to the radio as its 24 bits (0: empty)
   | { key: string; label: string; kind: "dpmr"; own?: boolean; hint?: string }
-  | { key: string; label: string; kind: "text"; max: number; upper?: boolean };
+  | { key: string; label: string; kind: "text"; max: number; upper?: boolean; hint?: string };
 
 const range = (from: number, to: number, label: (v: number) => string): Option[] =>
   Array.from({ length: to - from + 1 }, (_, i) => [from + i, label(from + i)]);
@@ -35,7 +36,7 @@ const VOX_DELAYS = ["0.5 s", "1 s", "1.5 s", "2 s", "3 s"];
 const SCRAMBLER_HZ = [2560, 2658, 2757, 2855, 2954, 3052, 3151, 3249, 3347, 3446];
 /** The programmable keys' actions (enum p2Key in settings.h) */
 const keyActions: Option[] = [
-  "replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing", "torch", "tg hold", "dual-watch a/b", "step size", "zones", "keep freq", "chan/vfo", "tetra finder", "tone scan",
+  "replay", "monitor", "reverse", "scan", "dual-watch", "power", "key lock", "spectrum", "nothing", "torch", "tg hold", "dual-watch a/b", "step size", "zones", "keep freq", "chan/vfo", "tetra finder", "tone scan", "skip in scan",
 ].map((n, i): Option => [i, n]);
 
 const vox = range(0, 10, (v) => (v === 0 ? "off" : String(v)));
@@ -62,6 +63,8 @@ const GROUPS: { title: string; items: Setting[] }[] = [
     title: "general",
     items: [
       { key: "call", label: "callsign", kind: "text", max: 9, upper: true },
+      { key: "dsrpt", label: "D-STAR repeater", kind: "text", max: 8, upper: true, hint: "VE3YYZ B, empty: direct" },
+      { key: "dsur", label: "D-STAR to", kind: "text", max: 8, upper: true, hint: "empty: CQCQCQ" },
       { key: "bmsg", label: "boot message", kind: "text", max: 16 },
       { key: "kfq", label: "mode change (vfo)", kind: "options", options: [[0, "each mode's own frequency"], [1, "keep the frequency"]] },
       { key: "lowbat", label: "low battery warning", kind: "number", min: 0, max: 50, hint: "%, 0: off" },
@@ -108,6 +111,12 @@ const GROUPS: { title: string; items: Setting[] }[] = [
     title: "transmit",
     items: [
       { key: "txoff", label: "transmit", kind: "options", options: [[0, "on"], [1, "off, every mode"]] },
+      {
+        key: "micg",
+        label: "mic gain (digital modes)",
+        kind: "options",
+        options: range(-4, 4, (v) => (v === 0 ? "normal" : `${v > 0 ? "+" : ""}${v * 3} dB`)),
+      },
       { key: "vox", label: "VOX", kind: "options", options: vox },
       { key: "voxd", label: "VOX delay", kind: "options", options: voxDelay },
       {
@@ -326,6 +335,15 @@ function DpmrInput({
 const ALL = GROUPS.flatMap((g) => g.items);
 const byKey = new Map(ALL.map((s) => [s.key, s]));
 
+/** Would the radio take this value? For one that comes from a file */
+function takes(s: Setting, v: string) {
+  if (s.kind === "options") return s.options.some(([o]) => String(o) === v);
+  if (s.kind === "on") return v === "0" || v === "1";
+  if (s.kind === "number") return /^\d+$/.test(v) && valid(s, v);
+  if (s.kind === "text") return /^[\x20-\x7e]*$/.test(v) && valid(s, v);
+  return valid(s, v);
+}
+
 export default function C62Settings({
   values,
   draft,
@@ -350,6 +368,11 @@ export default function C62Settings({
 }) {
   // The last changes sent: what the radio didn't take, once it has answered
   const [sent, setSent] = useState<Record<string, string> | null>(null);
+  // A backup opened: what came of it, and how many were (the boxes that keep
+  // what's typed start over with each)
+  const [opened, setOpened] = useState<{ text: string; bad: boolean } | null>(null);
+  const [loads, setLoads] = useState(0);
+  const file = useRef<HTMLInputElement>(null);
 
   if (!connected)
     return <p className="py-10 text-center text-muted-foreground/60">connect the radio to see and change its settings</p>;
@@ -380,8 +403,43 @@ export default function C62Settings({
     setDraft(next);
   };
   const save = () => {
+    setOpened(null);
     setSent(changes);
     onSave(changes);
+  };
+
+  const download = () => {
+    const known = Object.fromEntries(Object.entries(values).filter(([k]) => byKey.has(k)));
+    const url = URL.createObjectURL(new Blob([writeBackup(known, new Date())], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `super62-settings-${new Date().toLocaleDateString("en-CA")}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const restore = async (f: File) => {
+    const back = readBackup(f.size > 100_000 ? "" : await f.text());
+    if (!back) {
+      setOpened({ text: `${f.name} isn't a settings backup from this page.`, bad: true });
+      return;
+    }
+    const next: Record<string, string> = {};
+    const left: string[] = [];
+    for (const [k, v] of Object.entries(back)) {
+      const s = byKey.get(k);
+      if (!s || !(k in values) || !takes(s, v)) left.push(s?.label ?? k);
+      else if (values[k] !== v) next[k] = v;
+    }
+    const n = Object.keys(next).length;
+    setSent(null);
+    setDraft(next);
+    setLoads(loads + 1);
+    setOpened({
+      text:
+        (n ? `${n} ${n === 1 ? "setting differs" : "settings differ"} from the radio: look them over, then save.` : "the radio already has these settings.") +
+        (left.length ? ` left out, not for this radio: ${left.join(", ")}.` : ""),
+      bad: false,
+    });
   };
 
   const control = (s: Setting) => {
@@ -402,7 +460,7 @@ export default function C62Settings({
       return (
         // remounted when the radio's value changes, to show it
         <MhzInput
-          key={values[s.key]}
+          key={`${loads} ${values[s.key]}`}
           hz={value}
           disabled={busy}
           bad={bad}
@@ -413,7 +471,7 @@ export default function C62Settings({
     if (s.kind === "dpmr")
       return (
         <DpmrInput
-          key={values[s.key]}
+          key={`${loads} ${values[s.key]}`}
           id={value}
           own={s.own}
           disabled={busy}
@@ -458,6 +516,32 @@ export default function C62Settings({
         the radio&apos;s own settings, as in its menus. change what you like, then save: the radio stores it and keeps it
         after turning it off. changes made on the radio show up here too.
       </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={download} className="h-9 cursor-pointer px-4 text-sm">
+          download a backup
+        </Button>
+        <Button variant="outline" disabled={saving} onClick={() => file.current?.click()} className="h-9 cursor-pointer px-4 text-sm">
+          open a backup
+        </Button>
+        <input
+          ref={file}
+          type="file"
+          accept=".json,application/json"
+          aria-label="settings backup"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void restore(f);
+          }}
+        />
+        <span className="text-xs text-muted-foreground">settings only: channels are in the channel list.</span>
+      </div>
+      {opened && (
+        <p role="status" className={cn("rounded-lg px-4 py-2 ring-1", opened.bad ? "bg-red-500/10 text-red-200 ring-red-500/40" : "bg-sky-500/10 text-sky-200 ring-sky-500/40")}>
+          {opened.text}
+        </p>
+      )}
       {refused.length > 0 && (
         <p className="rounded-lg bg-amber-500/10 px-4 py-2 text-amber-200 ring-1 ring-amber-500/40">
           the radio didn&apos;t take: {refused.map((k) => byKey.get(k)?.label ?? k).join(", ")}. it shows what it has.
@@ -477,7 +561,7 @@ export default function C62Settings({
                 <label key={s.key} className={`flex items-center gap-4 px-5 py-3 ${s.key in changes ? "bg-sky-500/5" : ""}`}>
                   <span className="min-w-0 flex-1">
                     <span className={s.key in changes ? "text-sky-200" : "text-foreground"}>{s.label}</span>
-                    {(s.kind === "number" || s.kind === "mhz" || s.kind === "dpmr") && s.hint && <span className="ml-2 text-xs text-muted-foreground/60">{s.hint}</span>}
+                    {s.kind !== "options" && s.kind !== "on" && s.hint && <span className="ml-2 text-xs text-muted-foreground/60">{s.hint}</span>}
                     {s.key in changes && <span className="ml-2 text-xs text-sky-400">changed</span>}
                     {s.key in pending && <span className="ml-2 text-xs text-amber-300">saving</span>}
                   </span>
@@ -506,7 +590,7 @@ export default function C62Settings({
             </span>
           )}
           <span className="ml-auto flex gap-2">
-            <Button variant="outline" disabled={saving} onClick={() => setDraft({})} className="h-9 cursor-pointer px-4 text-sm">
+            <Button variant="outline" disabled={saving} onClick={() => { setDraft({}); setOpened(null); setLoads(loads + 1); }} className="h-9 cursor-pointer px-4 text-sm">
               discard
             </Button>
             <Button

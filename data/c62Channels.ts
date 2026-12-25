@@ -139,7 +139,7 @@ DMR_ID(3021234, "Bob")`,
           },
           {
             type: "p",
-            text: "`DMR_CHANNEL` is a simplex channel D mode can transmit on: name, frequency in Hz, and `\"\"`. transmitting needs a firmware you build yourself (see [the manual](/projects/c62/manual#dmr-tx)). in the released firmware it works as a normal receive channel.",
+            text: "`DMR_CHANNEL` is a simplex channel D mode can transmit on: name, frequency in Hz, and `\"\"`. set your radio ID and talkgroup first: see [the manual](/projects/c62/manual#dmr-tx).",
           },
           { type: "code", code: `DMR_CHANNEL("DMR Simplex", 441000000, "")` },
           {
@@ -154,7 +154,7 @@ DMR_ID(3021234, "Bob")`,
           { type: "code", code: `ZONE("GO")\nNXDN_CHANNEL("GO CN Tower", 160560000, CC)\nZONE()` },
           {
             type: "p",
-            text: "NXDN works the same way: `NXDN_CHANNEL` for N mode (receive only, or `TX` at the end in your own build), `NXDN_ID` for names.",
+            text: "NXDN works the same way: `NXDN_CHANNEL` for N mode (receive only, or `TX` at the end to transmit), `NXDN_ID` for names.",
           },
           {
             type: "code",
@@ -163,11 +163,11 @@ NXDN_ID(100, "Dispatch")`,
           },
           {
             type: "p",
-            text: "YSF channels (`YSF_CHANNEL`) are simplex by default. for a repeater add `TX(hz)` with its input frequency; it means transmit, and may come anywhere after the frequency. D-STAR channels transmit on their receive frequency only for now.",
+            text: "YSF channels (`YSF_CHANNEL`) are simplex by default. for a repeater add `TX(hz)` with its input frequency; it means transmit, and may come anywhere after the frequency. a D-STAR channel takes the same, and `RPT(\"VE3YYZ B\")` for the repeater to go through: its callsign, a space and its module letter. D-STAR repeaters need 0.9.0 or newer.",
           },
           {
             type: "code",
-            code: `YSF_CHANNEL("Repeater", 438950000, TX(431350000))`,
+            code: `YSF_CHANNEL("Repeater", 438950000, TX(431350000))\nDSTAR_CHANNEL("VE3YYZ", 442050000, TX(447050000), RPT("VE3YYZ B"))`,
           },
         ],
       },
