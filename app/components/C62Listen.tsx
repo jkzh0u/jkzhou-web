@@ -675,7 +675,7 @@ export default function C62Listen() {
     const c: Call = {
       id: nextId.current++,
       mode,
-      tg: mode === "F" ? `F:${f.f}` : `${mode}:${f.dst ?? "?"}`,
+      tg: mode === "F" ? `F:${f.hf ?? f.f}` : `${mode}:${f.dst ?? "?"}`,
       start: now,
       last: now,
       audio: [...preroll.current],
@@ -703,8 +703,10 @@ export default function C62Listen() {
         c.via = f.ch || `${mhz(f.f)} MHz`;
         c.channel = undefined;
       } else if (!c.via) {
-        c.channel = f.ch;
-        c.freq = f.f ? Number(f.f) : undefined;
+        // hf, the RT-950 Pro: heard on another frequency than the channel's
+        c.channel = f.hf ? undefined : f.ch;
+        const hz = f.hf ?? f.f;
+        c.freq = hz ? Number(hz) : undefined;
       }
       if (f.dst && c.tg.endsWith(":?")) c.tg = `${c.mode}:${f.dst}`;
       if (f.dst) c.dst = f.dst;
@@ -792,7 +794,7 @@ export default function C62Listen() {
       let c = current.current;
       if (active) {
         const mode = f.m || "?";
-        const tg = mode === "F" ? `F:${f.f}` : `${mode}:${f.dst ?? "?"}`;
+        const tg = mode === "F" ? `F:${f.hf ?? f.f}` : `${mode}:${f.dst ?? "?"}`;
         const otherTg = c && c.tg !== tg && !(c.tg.endsWith(":?") && c.mode === mode) && !tg.endsWith(":?");
         const otherSrc = c && c.src && f.src && c.src !== f.src;
         // TETRA: one call ID is one call, whoever talks, as the radio keeps it
