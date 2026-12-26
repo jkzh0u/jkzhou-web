@@ -68,6 +68,7 @@ const GROUPS: { title: string; items: Setting[] }[] = [
       { key: "bmsg", label: "boot message", kind: "text", max: 16 },
       { key: "kfq", label: "mode change (vfo)", kind: "options", options: [[0, "each mode's own frequency"], [1, "keep the frequency"]] },
       { key: "lowbat", label: "low battery warning", kind: "number", min: 0, max: 50, hint: "%, 0: off" },
+      { key: "bt", label: "Bluetooth", kind: "on" },
       { key: "mon", label: "M17 mode", kind: "on" },
       { key: "ton", label: "TETRA mode", kind: "on" },
       { key: "don", label: "DMR mode", kind: "on" },

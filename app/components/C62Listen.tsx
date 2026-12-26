@@ -25,7 +25,9 @@ import {
   Zap,
   ListOrdered,
 } from "lucide-react";
+import { BluetoothPort, explainBluetoothError, webBluetooth } from "@/lib/c62/bluetoothPort";
 import { explainSerialError, webSerial, type SerialPortLike } from "@/lib/c62/cskburn";
+import { KeepAlive, RADIO_NAMES } from "@/lib/c62/keepAlive";
 import { LINK_RATE, LinkParser, wavFile, type LinkEvent } from "@/lib/c62/pclink";
 import { Gfx, SCREEN_H, SCREEN_W, drawScreen, type ScreenData } from "@/lib/c62/radioScreen";
 import { rasterizeRgba, type DrawItem } from "@/lib/c62/radioDraw";
@@ -56,6 +58,7 @@ import {
 import C62Settings from "./C62Settings";
 import C62Keypad from "./C62Keypad";
 import C62Talk from "./C62Talk";
+import Rt950Screen, { emptyScreenCopy } from "./Rt950Screen";
 
 /* ---------- what is kept ---------- */
 
@@ -133,6 +136,8 @@ const ROAM_STATES = ["on the cell", "checking neighbours", "measuring every carr
 const LOADS = ["unknown", "low", "medium", "high"];
 /** A call ends after this long without activity */
 const CALL_HANG_MS = 1500;
+/** Bluetooth is slow: a status that doesn't change comes every 8 s at worst */
+const BLUETOOTH_FRESH_MS = 12000;
 /** Audio heard just before a call shows up still belongs to it */
 const PREROLL_SAMPLES = LINK_RATE / 2;
 /** Audio kept for replay, all calls together: 30 minutes */
@@ -255,6 +260,8 @@ type Mirror = {
 };
 /** Without screen packets this long (every row comes every 15 s): drawn here */
 const MIRROR_STALE_MS = 20000;
+/** The RT-950 Pro's copy not right for this long: asked for again. Over slow Bluetooth a whole one takes 5 s */
+const SCREEN_LOST_MS = 10000;
 
 /** The radio's screen: 160 x 128 pixels, scaled up without smoothing */
 function RadioScreen({ data, off, mirror }: { data: ScreenData; off: boolean; mirror: Mirror }) {
@@ -349,7 +356,9 @@ type CallFilter = { mode: string; tg: string; src: string; said: string; minDbm:
 const NO_FILTER: CallFilter = { mode: "", tg: "", src: "", said: "", minDbm: DBM_LOW - 5, minSec: 0, audio: false, alarm: false, clear: false };
 
 export default function C62Listen() {
-  const [supported, setSupported] = useState<boolean | null>(null);
+  /** What the browser can connect with */
+  const [supported, setSupported] = useState<{ cable: boolean; bluetooth: boolean } | null>(null);
+  const [opening, setOpening] = useState(false);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState("");
   const [view, setView] = useState<View>("live");
@@ -364,6 +373,8 @@ export default function C62Listen() {
     whole: false,
     listeners: new Set(),
   });
+  /** The RT-950 Pro's screen */
+  const screenCopy = useRef(emptyScreenCopy());
   const screenAsked = useRef(0);
   const [, setFrame] = useState(0);
   const [volume, setVolume] = useState(0.8);
@@ -406,6 +417,9 @@ export default function C62Listen() {
 
   // Everything the stream changes lives in refs; a timer redraws
   const port = useRef<SerialPortLike | null>(null);
+  /** Which radio it is, and what keeps it sending */
+  const keepAlive = useRef<KeepAlive | null>(null);
+  const [overBluetooth, setOverBluetooth] = useState(false);
   const reader = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   const status = useRef<Fields>({});
   const statusAt = useRef(0);
@@ -441,7 +455,7 @@ export default function C62Listen() {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSupported(webSerial() !== null);
+    setSupported({ cable: webSerial() !== null, bluetooth: webBluetooth() !== null });
     setPrefs(loadPrefs());
     // #flash, the one page both had before, opens the firmware
     const hash = window.location.hash.slice(1);
@@ -452,6 +466,7 @@ export default function C62Listen() {
     }
     const t = setInterval(() => {
       setFrame((f) => f + 1);
+      keepAlive.current?.tick(Date.now());
       // The radio answers a change at once: no answer, the radio's value stands
       if (pendingAt.current && Date.now() - pendingAt.current > SETTING_WAIT_MS) {
         pendingAt.current = 0;
@@ -521,7 +536,7 @@ export default function C62Listen() {
         await w.write(new TextEncoder().encode(`\n@${text}\n`));
         return true;
       } catch (e) {
-        setError(explainSerialError(e));
+        setError(port.current instanceof BluetoothPort ? explainBluetoothError(e) : explainSerialError(e));
         return false;
       } finally {
         w.releaseLock();
@@ -660,7 +675,7 @@ export default function C62Listen() {
     const c: Call = {
       id: nextId.current++,
       mode,
-      tg: mode === "F" ? `F:${f.f}` : `${mode}:${f.dst ?? "?"}`,
+      tg: mode === "F" ? `F:${f.hf ?? f.f}` : `${mode}:${f.dst ?? "?"}`,
       start: now,
       last: now,
       audio: [...preroll.current],
@@ -688,8 +703,10 @@ export default function C62Listen() {
         c.via = f.ch || `${mhz(f.f)} MHz`;
         c.channel = undefined;
       } else if (!c.via) {
-        c.channel = f.ch;
-        c.freq = f.f ? Number(f.f) : undefined;
+        // hf, the RT-950 Pro: heard on another frequency than the channel's
+        c.channel = f.hf ? undefined : f.ch;
+        const hz = f.hf ?? f.f;
+        c.freq = hz ? Number(hz) : undefined;
       }
       if (f.dst && c.tg.endsWith(":?")) c.tg = `${c.mode}:${f.dst}`;
       if (f.dst) c.dst = f.dst;
@@ -777,7 +794,7 @@ export default function C62Listen() {
       let c = current.current;
       if (active) {
         const mode = f.m || "?";
-        const tg = mode === "F" ? `F:${f.f}` : `${mode}:${f.dst ?? "?"}`;
+        const tg = mode === "F" ? `F:${f.hf ?? f.f}` : `${mode}:${f.dst ?? "?"}`;
         const otherTg = c && c.tg !== tg && !(c.tg.endsWith(":?") && c.mode === mode) && !tg.endsWith(":?");
         const otherSrc = c && c.src && f.src && c.src !== f.src;
         // TETRA: one call ID is one call, whoever talks, as the radio keeps it
@@ -818,6 +835,16 @@ export default function C62Listen() {
       if (f.ctl && !settings.current && now - settingsAsked.current > 3000) {
         settingsAsked.current = now;
         void command("g");
+      }
+      if (f.radio === "rt950") {
+        // Pieces lost: it isn't the frame the radio says it sent
+        const c = screenCopy.current;
+        const good = c.whole && (f.sc === undefined || Number(f.sc) === c.crc);
+        if (!good && now - c.wholeAt > SCREEN_LOST_MS && now - screenAsked.current > SCREEN_LOST_MS) {
+          screenAsked.current = now;
+          void command("v");
+        }
+        return;
       }
       // The whole screen, once, rather than waiting for its next round
       const m = mirror.current;
@@ -901,6 +928,17 @@ export default function C62Listen() {
 
   const onEvent = useCallback(
     (e: LinkEvent) => {
+      if (e.kind === "info") {
+        if (e.fields.radio !== info.current.radio) {
+          // Another radio than before: nothing of that one stays
+          status.current = {};
+          info.current = {};
+          settings.current = null;
+        }
+        keepAlive.current?.info(e.fields, Date.now());
+      } else if (e.kind !== "text") keepAlive.current?.packet();
+      // Here too: a page in the background has its timers held back
+      keepAlive.current?.tick(Date.now());
       if (e.kind === "audio") onAudio(e.samples, e.seq, e.restart);
       else if (e.kind === "status") onStatus(e.fields);
       else if (e.kind === "info") onInfo(e.fields);
@@ -909,6 +947,15 @@ export default function C62Listen() {
         m.items = e.items;
         m.itemsAt = Date.now();
         for (const l of m.listeners) l();
+      }
+      else if (e.kind === "scaled") {
+        const c = screenCopy.current;
+        c.list = e.list;
+        c.whole = e.whole;
+        c.crc = e.crc;
+        c.at = Date.now();
+        if (e.whole) c.wholeAt = c.at;
+        for (const l of c.listeners) l();
       }
       else if (e.kind === "screen") {
         const m = mirror.current;
@@ -1010,17 +1057,26 @@ export default function C62Listen() {
     if (await command(`m ${mode}`)) setModeAsked({ mode, at: Date.now() });
   };
 
-  const connect = async () => {
+  const connect = async (how: "cable" | "bluetooth") => {
     const serial = webSerial();
-    if (!serial) return;
+    const bluetooth = webBluetooth();
     setError("");
     let p: SerialPortLike;
     try {
-      p = await serial.requestPort();
+      if (how === "bluetooth") {
+        if (!bluetooth) return;
+        p = await BluetoothPort.pick(bluetooth);
+      } else {
+        if (!serial) return;
+        p = await serial.requestPort();
+      }
+      setOpening(true);
       await p.open({ baudRate: 115200 });
     } catch (e) {
-      setError(explainSerialError(e));
+      setError(how === "bluetooth" ? explainBluetoothError(e) : explainSerialError(e));
       return;
+    } finally {
+      setOpening(false);
     }
     if (!p.readable) {
       setError("the port can't be read");
@@ -1032,6 +1088,11 @@ export default function C62Listen() {
     dropBase.current = null;
     const r = p.readable.getReader();
     reader.current = r;
+    // The RT-950 Pro sends all of its screen by itself
+    const opened = Date.now();
+    Object.assign(screenCopy.current, { list: null, whole: false, crc: -1, at: 0, wholeAt: opened });
+    keepAlive.current = new KeepAlive(command, p instanceof BluetoothPort ? () => (p as BluetoothPort).fast() : null, opened);
+    setOverBluetooth(p instanceof BluetoothPort);
     setConnected(true);
     const parser = new LinkParser();
     for (;;) {
@@ -1039,7 +1100,11 @@ export default function C62Listen() {
       try {
         chunk = await r.read();
       } catch {
-        if (port.current) setError("lost the radio: the cable came out, or the radio was turned off.");
+        if (port.current) setError(
+            how === "bluetooth"
+              ? "lost the radio: it went out of reach, or it or its Bluetooth was turned off."
+              : "lost the radio: the cable came out, or the radio was turned off.",
+          );
         break;
       }
       if (chunk.done || !chunk.value) break;
@@ -1163,10 +1228,13 @@ export default function C62Listen() {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
 
+  /** The C62 until the radio says otherwise */
+  const rt950 = keepAlive.current?.model === "rt950";
+
   const saveCall = (c: Call) => {
     const d = new Date(c.start);
     const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}-${d.toTimeString().slice(0, 8).replace(/:/g, "")}`;
-    download(wavFile(c.audio), `c62-${stamp}-${tgLabel(c).replace(/[^\w.-]+/g, "_")}.wav`);
+    download(wavFile(c.audio), `${rt950 ? "rt950" : "c62"}-${stamp}-${tgLabel(c).replace(/[^\w.-]+/g, "_")}.wav`);
   };
 
   const toggle = (list: "muted" | "alert", key: string) => {
@@ -1191,11 +1259,11 @@ export default function C62Listen() {
   );
 
   if (supported === null) return shell(null);
-  if (supported === false)
+  if (!supported.cable && !supported.bluetooth)
     return shell(
       <div className="m-auto max-w-md p-6 text-center">
-        <p className="text-lg text-foreground">this page needs Web Serial</p>
-        <p className="mt-2 text-muted-foreground">Chrome, Edge and Opera have it on a computer. Firefox, Safari and phones don&apos;t.</p>
+        <p className="text-lg text-foreground">this page needs Web Serial or Web Bluetooth</p>
+        <p className="mt-2 text-muted-foreground">Chrome, Edge and Opera have them on a computer. Firefox, Safari and iPhones don&apos;t.</p>
         <Link href="/projects/c62" className="mt-6 inline-block underline underline-offset-2">
           back to Super62
         </Link>
@@ -1205,7 +1273,7 @@ export default function C62Listen() {
   const now = Date.now();
   const f = status.current;
   const inf = info.current;
-  const fresh = connected && now - statusAt.current < 3000;
+  const fresh = connected && now - statusAt.current < (overBluetooth ? BLUETOOTH_FRESH_MS : 3000);
   const live = current.current;
   const rssi = f.r ? Number(f.r) : null;
   const radioDropped = f.ad && dropBase.current !== null ? Math.max(0, Number(f.ad) - dropBase.current) : 0;
@@ -1387,7 +1455,13 @@ export default function C62Listen() {
           : heard.dst
             ? `TG ${heard.dstName || heard.dst}`
             : "Voice";
-  const radioScreen = (
+  const radioScreen = rt950 ? (
+    <Rt950Screen
+      copy={screenCopy.current}
+      off={!fresh}
+      extras={{ rssi: rssi ?? undefined, squelch: f.m === "F" ? Number(settings.current?.sql ?? 0) : 0 }}
+    />
+  ) : (
     <RadioScreen
       data={{
         st: f,
@@ -1743,6 +1817,7 @@ export default function C62Listen() {
               ) : (
                 <Badge tone="blue">{MODE_NAMES[f.m] ?? f.m}</Badge>
               )}
+              {rt950 && <Badge tone="blue">{RADIO_NAMES.rt950}</Badge>}
               <span className="text-sm">{mhz(f.f)} MHz</span>
               {cellName && <span className="truncate font-sans text-sm text-muted-foreground">{cellName}</span>}
               {f.tx === "1" && <Badge tone="red">tx</Badge>}
@@ -1750,7 +1825,14 @@ export default function C62Listen() {
             </div>
           )}
           {connected && !fresh && (
-            <span className="text-xs text-amber-300">nothing from the radio yet: is it on, with a build that has the PC link?</span>
+            <span className="text-xs text-amber-300">
+              {overBluetooth
+                ? "nothing from the radio yet: is it an RT-950 Pro with Super62 on it?"
+                : "nothing from the radio yet: is it on, with a build that has the PC link?"}
+            </span>
+          )}
+          {fresh && overBluetooth && (
+            <span className="text-xs text-muted-foreground">no sound over Bluetooth: it&apos;s too slow. use the cable to listen.</span>
           )}
           {connected && fresh && f.bc === "1" && (
             <span className="rounded border border-amber-400/60 bg-amber-400/10 px-2 py-1 text-xs font-semibold text-amber-300">
@@ -1785,9 +1867,24 @@ export default function C62Listen() {
               </Button>
             ) : (
               view !== "channels" && (
-                <Button className={BTN_PRIMARY} onClick={() => void connect()}>
-                  connect with cable
-                </Button>
+                <>
+                  {supported.cable && (
+                    <Button className={BTN_PRIMARY} disabled={opening} onClick={() => void connect("cable")}>
+                      connect with cable
+                    </Button>
+                  )}
+                  {supported.bluetooth && (
+                    <Button
+                      variant="outline"
+                      className={BTN_MAIN}
+                      disabled={opening}
+                      title="the RT-950 Pro only: the C62 has no Bluetooth"
+                      onClick={() => void connect("bluetooth")}
+                    >
+                      {opening ? "connecting…" : "Bluetooth"}
+                    </Button>
+                  )}
+                </>
               )
             )}
           </div>
@@ -1985,7 +2082,8 @@ export default function C62Listen() {
                       {!connected && (
                         <p className="mt-3 max-w-xl text-muted-foreground">
                           plug in the programming cable with the radio on (not in burn mode), then press connect. Chrome or Edge, and a
-                          Super62 build with the PC link. nothing leaves your computer.
+                          Super62 build with the PC link. an RT-950 Pro can also connect over Bluetooth, without sound: turn it on
+                          in the radio first (Settings, General). nothing leaves your computer.
                         </p>
                       )}
                       {calls.current[0] && (
@@ -2047,7 +2145,7 @@ export default function C62Listen() {
                 <Card title="on the radio" description="its screen and its keys">
                   {radioScreen}
                   <div className="mt-4">
-                    <C62Keypad mode={f.m ?? "F"} enabled={fresh && !!inf.ctl} onPress={(k, long) => void command(`k ${k}${long ? " l" : ""}`)} />
+                    <C62Keypad rt950={rt950} mode={f.m ?? "F"} enabled={fresh && !!inf.ctl} onPress={(k, long) => void command(`k ${k}${long ? " l" : ""}`)} />
                   </div>
                 </Card>
                 <Card title={tetra ? "cell" : (MODE_NAMES[f.m] ?? "radio")}>
@@ -2460,7 +2558,9 @@ export default function C62Listen() {
                   {connected && (
                     <div className="mb-6 flex flex-wrap items-center gap-3 border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-amber-200">
                       <span>
-                        the radio is connected for listening. disconnect it here first: the flasher needs the cable to itself.
+                        {rt950
+                          ? "an RT-950 Pro is connected. these pages are for the C62 only: they can't write its firmware or channels."
+                          : "the radio is connected for listening. disconnect it here first: the flasher needs the cable to itself."}
                       </span>
                       <button type="button" className={BTN} onClick={() => void disconnect()}>
                         disconnect
