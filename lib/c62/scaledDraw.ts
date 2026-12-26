@@ -242,9 +242,9 @@ export function rasterizeScaled(items: Item[], extras: ScaledExtras = {}): Uint1
   /* Drawn by a function on the radio, which isn't sent */
   const paint = (it: Item, next: Item | undefined) => {
     if (it.h !== 13) {
-      // The spectrum's waterfall: far too much for the link
+      // The spectrum's waterfall, or a picture received: far too much for the link
       fill(0, it.y, W, it.y + it.h, [20, 20, 20, 255]);
-      if (it.h > 20) fullText(12, it.y + (it.h >> 1) + 4, 10, Array.from("waterfall: on the radio only", (ch) => ch.charCodeAt(0)), MARK);
+      if (it.h > 20) fullText(12, it.y + (it.h >> 1) + 4, 10, Array.from("Shown on the radio only", (ch) => ch.charCodeAt(0)), MARK);
       return;
     }
     // The meter: the S-level after it has the dots' colour, "S0" for none lit
