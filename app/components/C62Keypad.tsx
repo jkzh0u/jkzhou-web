@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, type ReactNode } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // The radio's keys, pressed from the page ("@k", pclink_c62.h): a click is a
@@ -80,11 +80,19 @@ function actions(mode: string): Key[] {
   return [...common, ...(byMode[mode] ?? []), { send: "9", label: "lock keys", long: true }];
 }
 
+/** The RT-950 Pro's other actions: no replay or torch, and no transmitting */
+function rt950Actions(mode: string): Key[] {
+  return actions(mode).filter((a) => a.send !== "p1" && a.send !== "p2");
+}
+
 export default function C62Keypad({
+  rt950,
   mode,
   enabled,
   onPress,
 }: {
+  /** Its keys, not the C62's */
+  rt950?: boolean;
   mode: string;
   enabled: boolean;
   onPress: (keys: string, long: boolean) => void;
@@ -126,14 +134,34 @@ export default function C62Keypad({
 
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2">
-        {keyButton({ send: "green", label: "menu · ok", tone: "green" })}
-        {keyButton({ send: "up", label: "up" }, "", <ChevronUp className="size-4" aria-label="up" />)}
-        {keyButton(RED[m])}
-        {keyButton({ send: "p1", label: "torch" })}
-        {keyButton({ send: "down", label: "down" }, "", <ChevronDown className="size-4" aria-label="down" />)}
-        {keyButton({ send: "p2", label: "replay", hold: "stop" })}
-      </div>
+      {rt950 ? (
+        <>
+          <div className="grid grid-cols-4 gap-2">
+            {keyButton({ send: "kl", label: "◀ knob" })}
+            {keyButton({ send: "kr", label: "knob ▶" })}
+            {keyButton({ send: "side", label: "side 1" })}
+            {keyButton({ send: "p2", label: "side 2" })}
+          </div>
+          <div className="grid grid-cols-4 gap-2">
+            {keyButton({ send: "green", label: "menu", tone: "green" })}
+            {keyButton({ send: "up", label: "up" }, "", <ChevronUp className="size-4" aria-label="up" />)}
+            {keyButton({ send: "down", label: "down" }, "", <ChevronDown className="size-4" aria-label="down" />)}
+            {keyButton({ ...RED[m], label: "back · V/M" })}
+            {keyButton({ send: "p1", label: "A/B/C" }, "col-span-2")}
+            {keyButton({ send: "left", label: "left" }, "", <ChevronLeft className="size-4" aria-label="left" />)}
+            {keyButton({ send: "right", label: "right" }, "", <ChevronRight className="size-4" aria-label="right" />)}
+          </div>
+        </>
+      ) : (
+        <div className="grid grid-cols-3 gap-2">
+          {keyButton({ send: "green", label: "menu · ok", tone: "green" })}
+          {keyButton({ send: "up", label: "up" }, "", <ChevronUp className="size-4" aria-label="up" />)}
+          {keyButton(RED[m])}
+          {keyButton({ send: "p1", label: "torch" })}
+          {keyButton({ send: "down", label: "down" }, "", <ChevronDown className="size-4" aria-label="down" />)}
+          {keyButton({ send: "p2", label: "replay", hold: "stop" })}
+        </div>
+      )}
       <div className="grid grid-cols-3 gap-2">
         {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
           <div key={d} className="contents">
@@ -147,7 +175,7 @@ export default function C62Keypad({
       <div>
         <p className="mb-2 text-xs font-medium text-muted-foreground">actions</p>
         <div className="flex flex-wrap gap-1.5">
-          {actions(m).map((a) => (
+          {(rt950 ? rt950Actions(m) : actions(m)).map((a) => (
             <button
               key={`${a.send}-${a.long ? "l" : "s"}-${a.label}`}
               type="button"
@@ -161,7 +189,7 @@ export default function C62Keypad({
         </div>
       </div>
       {!enabled && (
-        <p className="text-xs text-muted-foreground">the keys need a Super62 build that takes commands over the cable.</p>
+        <p className="text-xs text-muted-foreground">the keys need a Super62 build that takes commands from the computer.</p>
       )}
     </div>
   );

@@ -8,6 +8,7 @@ export const LINK_RATE = 8000;
 // and the DSP's debug text are ASCII and can land anywhere in it. After the
 // magic, the packet's bits come 7 to a byte, least significant first.
 import { parseDisplayList, type DrawItem } from "./radioDraw";
+import { ScaledScreen } from "./scaledDraw";
 const MAGIC = [0xda, 0xa5, 0xbe, 0xc3];
 const TYPE_AUDIO = 1;
 const TYPE_STATUS = 2;
@@ -15,6 +16,7 @@ const TYPE_INFO = 3;
 const TYPE_SETTINGS = 4;
 const TYPE_SCREEN = 5;
 const TYPE_DRAW = 6;
+const TYPE_PATCH = 7;
 const HEADER = 4;
 const MAX_PAYLOAD = 1000;
 const RESTART = 0x01;
@@ -30,7 +32,12 @@ export type LinkSettings = { kind: "settings"; fields: Record<string, string> };
 export type LinkScreen = { kind: "screen"; width: number; height: number; rows: { y: number; rgba: Uint8ClampedArray }[] };
 /** The radio's screen as its drawing calls, a whole frame (radioDraw.ts) */
 export type LinkDraw = { kind: "draw"; items: DrawItem[] };
-export type LinkEvent = LinkAudio | LinkStatus | LinkInfo | LinkText | LinkSettings | LinkScreen | LinkDraw;
+/**
+ * The RT-950 Pro's screen so far, as a list for scaledDraw.ts. Not whole:
+ * pieces of the frame are still to come, or were lost.
+ */
+export type LinkScaled = { kind: "scaled"; list: Uint8Array; whole: boolean; crc: number };
+export type LinkEvent = LinkAudio | LinkStatus | LinkInfo | LinkText | LinkSettings | LinkScreen | LinkDraw | LinkScaled;
 
 /**
  * A screen packet: u8 flags (bit 0 wide runs), u8 width, u8 height, u8
@@ -151,6 +158,7 @@ export class LinkParser {
   /** The drawing frame being put together from its parts */
   private drawFrame = -1;
   private drawParts: (Uint8Array | undefined)[] = [];
+  private scaled = new ScaledScreen();
 
   push(chunk: Uint8Array, emit: (e: LinkEvent) => void) {
     for (const b of chunk) {
@@ -230,6 +238,9 @@ export class LinkParser {
     } else if (type === TYPE_SCREEN) {
       const screen = decodeScreen(p);
       if (screen) emit(screen);
+    } else if (type === TYPE_PATCH) {
+      const s = this.scaled;
+      if (s.apply(p, crc16)) emit({ kind: "scaled", list: s.list(), whole: s.whole, crc: s.crc });
     } else if (type === TYPE_DRAW && p.length >= 4) {
       // u16 frame, u8 part, u8 parts, then that part of the list
       const frame = v.getUint16(0, true), part = p[2], parts = p[3];
