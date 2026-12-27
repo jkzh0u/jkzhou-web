@@ -4,7 +4,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import * as THREE from 'three';
 import gsap from 'gsap';
-import { textureUrl } from './imageTextures';
+import { TEXTURE_HEADERS, textureUrl } from './imageTextures';
 import { getScrollY } from './SmoothScroll';
 import { createDprGovernor, getRenderQuality } from './renderQuality';
 import { isLiteMode } from './perfMode';
@@ -13,6 +13,8 @@ import { isLiteMode } from './perfMode';
 export interface HomeCard {
     src: string;
     back?: string;
+    /** a landscape photo, which needs a wider download to stay sharp once cropped */
+    wide?: boolean;
 }
 
 interface PhotographerHomeProps {
@@ -464,8 +466,11 @@ export default function PhotographerHome({
         const maxShortSide = Math.min(1280, Math.ceil(650 * renderer.getPixelRatio()));
         const maxLongSide = 2048;
 
+        const wide = new Set(validCards.filter((card) => card.wide).map((card) => card.src));
+
         const decodeToCanvas = async (url: string) => {
-            const res = await fetch(textureUrl(url), { credentials: 'omit' });
+            const width = !isMobile && wide.has(url) ? 1920 : 1080;
+            const res = await fetch(textureUrl(url, width), { credentials: 'omit', headers: TEXTURE_HEADERS });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
             const blob = await res.blob();

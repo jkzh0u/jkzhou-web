@@ -2,7 +2,7 @@
 // into WebGL never stutters an animation. Returns a canvas that can go straight into a
 // THREE.CanvasTexture (which handles flipY correctly in every browser).
 export async function decodeToCanvas(url: string, maxSide: number) {
-    const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+    const res = await fetch(url, { mode: 'cors', credentials: 'omit', headers: TEXTURE_HEADERS });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
     const blob = await res.blob();
@@ -52,7 +52,12 @@ export async function decodeToCanvas(url: string, maxSide: number) {
     }
 }
 
-export function textureUrl(src: string) {
-    const width = window.matchMedia('(max-width: 1000px)').matches ? 1080 : 1920;
+// Every tile is shown as a portrait, about 1000px wide at most, so 1080 is enough for a portrait
+// photo. A landscape one is cropped to fit, and needs the extra width to keep its height.
+export function textureUrl(src: string, width = 1080) {
     return `/_next/image?url=${encodeURIComponent(src)}&w=${width}&q=75`;
 }
+
+// fetch() asks for any type, and Next then answers with the original JPEG. Asking by name gets
+// the AVIF, at about half the size.
+export const TEXTURE_HEADERS = { Accept: 'image/avif,image/webp,*/*' };
