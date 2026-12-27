@@ -2,7 +2,8 @@
 
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import type { Deploy, ServiceStatus, Status } from "@/lib/status";
-import type { Visits } from "@/lib/visits";
+import type { PageViews, Visits } from "@/lib/visits";
+import Link from "next/link";
 import VisitsChart from "./VisitsChart";
 
 const ENDPOINT = "/api/status";
@@ -158,6 +159,62 @@ function LastDeploy({ deploy, now }: { deploy: Deploy; now: number }) {
   );
 }
 
+const TOP_PAGES = 8;
+
+function PageRows({ pages }: { pages: PageViews[] }) {
+  return (
+    <ul>
+      {pages.map(({ page, views }) => (
+        <li key={page} className="flex items-baseline gap-4 border-b border-neutral-200 py-3">
+          <p className="min-w-0 flex-1 break-words text-neutral-900">
+            {page.startsWith("/") ? (
+              <Link href={page} prefetch={false} className={LINK_CLASS}>
+                {page === "/" ? "home" : page.slice(1)}
+              </Link>
+            ) : (
+              "everything else"
+            )}
+          </p>
+          <p className="shrink-0 text-sm text-neutral-500 tabular-nums">
+            {views.toLocaleString("en-CA")} {views === 1 ? "view" : "views"}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TopPages({ pages }: { pages: PageViews[] }) {
+  // the leftovers go last, however many there are
+  const sorted = [...pages.filter(({ page }) => page.startsWith("/")), ...pages.filter(({ page }) => !page.startsWith("/"))];
+  const rest = sorted.slice(TOP_PAGES);
+  return (
+    <>
+      <h3 className="mt-10 text-neutral-900">where people go</h3>
+      {sorted.length > 0 ? (
+        <>
+          <p className="mt-1 text-sm text-neutral-500">page views over the last 30 days</p>
+          <div className="mt-3 border-t border-neutral-200">
+            <PageRows pages={sorted.slice(0, TOP_PAGES)} />
+          </div>
+          {rest.length > 0 && (
+            <details className="mt-3 text-sm text-neutral-500">
+              <summary className="w-fit cursor-pointer transition-colors hover:text-neutral-900">
+                {rest.length} more
+              </summary>
+              <div className="mt-3 border-t border-neutral-200 text-base">
+                <PageRows pages={rest} />
+              </div>
+            </details>
+          )}
+        </>
+      ) : (
+        <p className="mt-2 text-sm text-neutral-500">nothing here yet. the list starts with the next page view.</p>
+      )}
+    </>
+  );
+}
+
 function VisitCount({ visits }: { visits: Visits }) {
   if (visits.state !== "ok") {
     return <p className="mt-3 text-neutral-500">the counter isn&apos;t running right now, so there&apos;s no number to show.</p>;
@@ -174,9 +231,10 @@ function VisitCount({ visits }: { visits: Visits }) {
       ) : (
         <p className="mt-2 text-sm text-neutral-500">nothing to draw yet. the chart starts with the next visit.</p>
       )}
+      <TopPages pages={visits.pages} />
       <p className="mt-5 max-w-3xl text-sm leading-relaxed text-neutral-500">
         the chart is counted on my own server. a visit is someone opening this site in a new tab, or coming here from
-        another site. moving between pages or reloading doesn&apos;t add to it. it only covers jkzhou.ca, not opento or
+        another site. moving between pages or reloading doesn&apos;t add to it, but does count as a page view. it only covers jkzhou.ca, not opento or
         ABCanto, and days are in toronto time. there are no cookies, I only keep daily totals, and browsers that ask not
         to be tracked aren&apos;t counted.
       </p>
