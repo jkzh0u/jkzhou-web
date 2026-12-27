@@ -1456,11 +1456,7 @@ export default function C62Listen() {
             ? `TG ${heard.dstName || heard.dst}`
             : "Voice";
   const radioScreen = rt950 ? (
-    <Rt950Screen
-      copy={screenCopy.current}
-      off={!fresh}
-      extras={{ rssi: rssi ?? undefined, squelch: f.m === "F" ? Number(settings.current?.sql ?? 0) : 0 }}
-    />
+    <Rt950Screen copy={screenCopy.current} off={!fresh} />
   ) : (
     <RadioScreen
       data={{

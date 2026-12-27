@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { SCALED_H, SCALED_W, rasterizeScaledRgba, type ScaledExtras } from "@/lib/c62/scaledDraw";
+import { SCALED_H, SCALED_W, rasterizeScaledRgba } from "@/lib/c62/scaledDraw";
 
 /** The RT-950 Pro's screen as it came so far */
 export type ScreenCopy = {
@@ -19,9 +19,8 @@ export const emptyScreenCopy = (): ScreenCopy => ({ list: null, whole: false, cr
 const MIXED_MS = 1500;
 
 /** 240 x 320 pixels, drawn from the radio's own drawing calls */
-export default function Rt950Screen({ copy, off, extras }: { copy: ScreenCopy; off: boolean; extras: ScaledExtras }) {
+export default function Rt950Screen({ copy, off }: { copy: ScreenCopy; off: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const { rssi, squelch } = extras;
   const draw = useCallback(() => {
     const ctx = ref.current?.getContext("2d");
     if (!ctx) return;
@@ -31,9 +30,9 @@ export default function Rt950Screen({ copy, off, extras }: { copy: ScreenCopy; o
       return;
     }
     if (!copy.list || (!copy.whole && Date.now() - copy.wholeAt < MIXED_MS)) return;
-    const rgba = rasterizeScaledRgba(copy.list, { rssi, squelch });
+    const rgba = rasterizeScaledRgba(copy.list);
     if (rgba) ctx.putImageData(new ImageData(rgba, SCALED_W, SCALED_H), 0, 0);
-  }, [copy, off, rssi, squelch]);
+  }, [copy, off]);
   useEffect(() => {
     draw();
     copy.listeners.add(draw);

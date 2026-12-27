@@ -11,9 +11,6 @@ export const SCALED_H = 320;
 /** Behind everything the radio draws */
 const BACK = 8;
 
-/** What the radio works out as it draws and doesn't send */
-export type ScaledExtras = { rssi?: number; squelch?: number };
-
 type Item = {
   type: number;
   x: number;
@@ -130,13 +127,10 @@ function advanceOf(font: number, ch: number): number {
   return ch < f.first || ch > f.last ? 0 : f.glyphs[(ch - f.first) * 6 + 3];
 }
 
-/** The row of dots that is the FM screen's signal meter (ui_tall.c) */
-const DOTS = 19, DOT_PITCH = 10, DOT_LEFT = 8;
-const UNLIT: Rgba = [48, 48, 48, 255];
-const MARK: Rgba = [150, 150, 150, 255];
+const NOTE: Rgba = [150, 150, 150, 255];
 
 /** The list as the panel shows it: RGB565, row by row */
-export function rasterizeScaled(items: Item[], extras: ScaledExtras = {}): Uint16Array {
+export function rasterizeScaled(items: Item[]): Uint16Array {
   const W = SCALED_W, H = SCALED_H;
   const to565 = (c: Rgba) => ((c[0] >> 3) << 11) | ((c[1] >> 2) << 5) | (c[2] >> 3);
   const px = new Uint16Array(W * H).fill(to565([BACK, BACK, BACK, 255]));
@@ -239,29 +233,14 @@ export function rasterizeScaled(items: Item[], extras: ScaledExtras = {}): Uint1
     }
   };
 
-  /* Drawn by a function on the radio, which isn't sent */
-  const paint = (it: Item, next: Item | undefined) => {
-    if (it.h !== 13) {
-      // The spectrum's waterfall, or a picture received: far too much for the link
-      fill(0, it.y, W, it.y + it.h, [20, 20, 20, 255]);
-      if (it.h > 20) fullText(12, it.y + (it.h >> 1) + 4, 10, Array.from("Shown on the radio only", (ch) => ch.charCodeAt(0)), MARK);
-      return;
-    }
-    // The meter: the S-level after it has the dots' colour, "S0" for none lit
-    const dotsOf = (dbm: number) => Math.min(Math.max(div(dbm + 128, 3), 0), DOTS);
-    const y = it.y + 3;
-    const level = next?.type === FULL_TEXT ? String.fromCharCode(...next.text) : "S0";
-    const lit = level === "S0" || extras.rssi === undefined ? 0 : dotsOf(extras.rssi);
-    for (let i = 0; i < DOTS; i++) {
-      const c = i < lit ? next!.c : UNLIT;
-      fill(DOT_LEFT + i * DOT_PITCH + 1, y, DOT_LEFT + i * DOT_PITCH + 6, y + 7, c);
-      fill(DOT_LEFT + i * DOT_PITCH, y + 1, DOT_LEFT + i * DOT_PITCH + 7, y + 6, c);
-    }
-    const mark = extras.squelch ? dotsOf(-127 + div(extras.squelch * 66, 15)) : 0;
-    if (mark) fill(DOT_LEFT + mark * DOT_PITCH - 2, y - 3, DOT_LEFT + mark * DOT_PITCH - 1, y + 10, MARK);
+  /* Drawn by a function on the radio, which isn't sent: the spectrum's
+     waterfall or a picture received, far too much for the link */
+  const paint = (it: Item) => {
+    fill(0, it.y, W, it.y + it.h, [20, 20, 20, 255]);
+    if (it.h > 20) fullText(12, it.y + (it.h >> 1) + 4, 10, Array.from("Shown on the radio only", (ch) => ch.charCodeAt(0)), NOTE);
   };
 
-  items.forEach((it, i) => {
+  items.forEach((it) => {
     if (it.type === RECT || it.type === PIXELS) {
       const x0 = first(it.x), x1 = after(it.x + it.w - 1), y0 = first(it.y), y1 = after(it.y + it.h - 1);
       if (it.fill || it.w < 3 || it.h < 3) fill(x0, y0, x1, y1, it.c);
@@ -276,16 +255,16 @@ export function rasterizeScaled(items: Item[], extras: ScaledExtras = {}): Uint1
     else if (it.type === TEXT) text(it);
     else if (it.type === FULL_RECT) fill(it.x, it.y, it.x + it.w, it.y + it.h, it.c);
     else if (it.type === FULL_TEXT) fullText(it.x, it.y, it.font, it.text, it.c);
-    else paint(it, items[i + 1]);
+    else paint(it);
   });
   return px;
 }
 
 /** For a canvas; null if the list doesn't read */
-export function rasterizeScaledRgba(list: Uint8Array, extras?: ScaledExtras): Uint8ClampedArray<ArrayBuffer> | null {
+export function rasterizeScaledRgba(list: Uint8Array): Uint8ClampedArray<ArrayBuffer> | null {
   const items = parseScaledList(list);
   if (!items) return null;
-  const px = rasterizeScaled(items, extras);
+  const px = rasterizeScaled(items);
   const out = new Uint8ClampedArray(px.length * 4);
   px.forEach((c, i) => {
     const r = c >> 11, g = (c >> 5) & 63, b = c & 31;
