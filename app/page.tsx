@@ -8,7 +8,7 @@ import { pageMetadata } from "@/lib/seo";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 const description =
-  "jackson zhou.";
+  "jackson zhou is a photographer and filmmaker in toronto. photos, videos and side projects.";
 
 export const metadata: Metadata = pageMetadata({
   title: "jackson zhou.",
@@ -53,7 +53,7 @@ const jsonLd = {
 
 export default function Home() {
   return (
-    <div>
+    <main>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
@@ -125,6 +125,6 @@ export default function Home() {
           },
         ]}
       />
-    </div>
+    </main>
   );
 }

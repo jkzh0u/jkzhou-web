@@ -60,7 +60,7 @@ export default async function FlashingRoute({ params }: { params: Promise<{ slug
         </p>
 
         <section id="browser" className="mt-16 scroll-mt-28">
-          <p className="font-mono text-sm text-neutral-400">the easy way</p>
+          <p className="font-mono text-sm text-neutral-500">the easy way</p>
           <h2 className="mt-2 text-3xl font-semibold sm:text-4xl">from your browser</h2>
           <p className="mt-3 max-w-3xl text-lg leading-relaxed text-neutral-600">
             Chrome or Edge on a computer, over the programming cable. nothing to install. the flasher is in the radio&apos;s
@@ -88,7 +88,7 @@ export default async function FlashingRoute({ params }: { params: Promise<{ slug
         </section>
 
         <section id="cskburn" className="mt-24 scroll-mt-28 border-t border-neutral-900 pt-10">
-          <p className="font-mono text-sm text-neutral-400">or</p>
+          <p className="font-mono text-sm text-neutral-500">or</p>
           <h2 className="mt-2 text-3xl font-semibold sm:text-4xl">with cskburn</h2>
           <p className="mt-3 max-w-3xl text-lg leading-relaxed text-neutral-600">
             step by step from the command line, on macOS, Linux and Windows. about 15 minutes the first time, and the way

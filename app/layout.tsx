@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Navbar } from "./components/Navbar";
 import Footer from "./components/Footer";
 import HideOnPaths from "./components/HideOnPaths";
@@ -18,6 +18,10 @@ export const metadata: Metadata = {
   },
   description:
     "photographer, filmmaker and creator based in toronto.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#ffffff",
 };
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
@@ -54,11 +58,19 @@ export default function RootLayout({
   <SmoothScroll />
   <VisitCounter />
   <ThemeChecker>
+    <a
+      href="#content"
+      className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-md focus:bg-neutral-900 focus:px-4 focus:py-2 focus:text-sm focus:text-white"
+    >
+      skip to content
+    </a>
     <div className="sticky top-0 z-50 mix-blend-difference">
       <Navbar />
     </div>
 
-    {children}
+    <div id="content" tabIndex={-1} className="outline-none">
+      {children}
+    </div>
 
     <HideOnPaths paths={["/fragrances"]}>
       <Footer />

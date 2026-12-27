@@ -30,7 +30,7 @@ export default function NotFound() {
         </div>
 
         <div>
-          <p className="load-reveal text-lg font-medium tracking-wide text-neutral-400">404</p>
+          <p className="load-reveal text-lg font-medium tracking-wide text-neutral-500">404</p>
           <h1 className="load-reveal mt-2 text-3xl font-semibold sm:text-4xl" style={{ animationDelay: "0.08s" }}>
             yearning for a page that doesn&apos;t exist.
           </h1>

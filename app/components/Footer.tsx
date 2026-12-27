@@ -44,7 +44,7 @@ export default function Footer() {
           </p>
           <a
             href="mailto:hello@jkzhou.ca"
-            className="text-neutral-600 transition-all hover:text-neutral-800 dark:text-neutral-300 dark:hover:text-neutral-100"
+            className="text-neutral-600 transition-colors hover:text-neutral-800 dark:text-neutral-300 dark:hover:text-neutral-100"
           >
             hello@jkzhou.ca
           </a>
@@ -58,7 +58,7 @@ export default function Footer() {
                 rel="noopener noreferrer"
                 target="_blank"
                 href="https://www.instagram.com/jkzhouu/"
-                className="flex items-center transition-all hover:text-neutral-800 dark:hover:text-neutral-100"
+                className="flex items-center transition-colors hover:text-neutral-800 dark:hover:text-neutral-100"
               >
                 <ArrowIcon />
                 <p className="ml-2">instagram</p>
@@ -70,7 +70,7 @@ export default function Footer() {
                 rel="noopener noreferrer"
                 target="_blank"
                 href="https://www.linkedin.com/in/jackson-zhou-9a5703297/"
-                className="flex items-center transition-all hover:text-neutral-800 dark:hover:text-neutral-100"
+                className="flex items-center transition-colors hover:text-neutral-800 dark:hover:text-neutral-100"
               >
                 <ArrowIcon />
                 <p className="ml-2">linkedin</p>
@@ -80,7 +80,7 @@ export default function Footer() {
               <a
                 draggable={false}
                 href="/contact"
-                className="flex items-center transition-all hover:text-neutral-800 dark:hover:text-neutral-100"
+                className="flex items-center transition-colors hover:text-neutral-800 dark:hover:text-neutral-100"
               >
                 <ArrowIcon />
                 <p className="ml-2">contact</p>

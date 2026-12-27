@@ -72,7 +72,7 @@ function Block({ block }: { block: FlashBlock }) {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-neutral-900 text-xs text-neutral-400 lowercase">
+              <tr className="border-b border-neutral-900 text-xs text-neutral-500 lowercase">
                 {block.columns.map((column) => (
                   <th key={column} scope="col" className="py-2 pr-4 pl-1 font-mono font-normal">
                     {column}
@@ -107,7 +107,7 @@ function Block({ block }: { block: FlashBlock }) {
 function OsPicker({ os, onPick, className = "" }: { os: OS; onPick: (os: OS) => void; className?: string }) {
   return (
     <div className={className}>
-      <p className="font-mono text-xs text-neutral-400 lowercase">your computer</p>
+      <p className="font-mono text-xs text-neutral-500 lowercase">your computer</p>
       <div role="group" aria-label="your computer" className="mt-2 inline-flex border border-neutral-300">
         {OSES.map((option) => (
           <button
@@ -192,7 +192,7 @@ export default function InstructionGuide({
           {sections.map((section, index) => (
             <section key={section.id} id={section.id} className="scroll-mt-28 space-y-8">
               <div className="space-y-3">
-                <p className="font-mono text-sm text-neutral-400">{String(index + 1).padStart(2, "0")}</p>
+                <p className="font-mono text-sm text-neutral-500">{String(index + 1).padStart(2, "0")}</p>
                 <h2 className="text-2xl font-semibold sm:text-3xl">{section.heading}</h2>
               </div>
               {section.steps.map((step) => (

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Image from "next/image";
 import { ArrowUpRight } from "lucide-react";
+import { CONTACT_LIMITS, EMAIL_PATTERN } from "@/lib/contact";
 
 type Status = "idle" | "submitting" | "leaving" | "sent" | "error";
 
@@ -162,6 +163,7 @@ function Sky() {
 export default function ContactSection() {
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState<string[]>([]);
   const leaveTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
@@ -169,6 +171,7 @@ export default function ContactSection() {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
+    setInvalid([]);
 
     const form = e.currentTarget;
     const data = new FormData(form);
@@ -177,12 +180,24 @@ export default function ContactSection() {
     const subject = String(data.get("subject") || "").trim();
     const message = String(data.get("message") || "").trim();
 
-    if (!name || !email || !subject || !message) {
-      setError("fill in your name, email, a subject, and a message before sending.");
+    const website = String(data.get("website") || "");
+
+    // Mark what needs fixing and move to the first of them
+    const reject = (fields: string[], reason: string) => {
+      setInvalid(fields);
+      setError(reason);
+      (form.elements.namedItem(fields[0]) as HTMLElement | null)?.focus();
+    };
+
+    const missing = Object.entries({ name, email, subject, message })
+      .filter(([, value]) => !value)
+      .map(([field]) => field);
+    if (missing.length) {
+      reject(missing, `still missing: ${missing.join(", ")}.`);
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setError("that email doesn't look right, double check it.");
+    if (!EMAIL_PATTERN.test(email)) {
+      reject(["email"], "that email doesn't look right, double check it.");
       return;
     }
 
@@ -197,9 +212,15 @@ export default function ContactSection() {
           email,
           subject,
           message,
+          website,
         }),
       });
 
+      if (res.status === 429) {
+        setStatus("error");
+        setError(`too many messages for now. try again later, or email me at ${EMAIL}.`);
+        return;
+      }
       if (!res.ok) throw new Error("request failed");
 
       setStatus("leaving");
@@ -288,6 +309,10 @@ export default function ContactSection() {
                   </span>
                   <input
                     name="name"
+                    maxLength={CONTACT_LIMITS.name}
+                    required
+                    aria-invalid={invalid.includes("name")}
+                    aria-describedby={invalid.includes("name") ? "ct-error" : undefined}
                     autoComplete="name"
                     placeholder="your name"
                     disabled={submitting}
@@ -300,6 +325,10 @@ export default function ContactSection() {
                   </span>
                   <input
                     name="email"
+                    maxLength={CONTACT_LIMITS.email}
+                    required
+                    aria-invalid={invalid.includes("email")}
+                    aria-describedby={invalid.includes("email") ? "ct-error" : undefined}
                     type="email"
                     autoComplete="email"
                     placeholder="you@email.com"
@@ -314,6 +343,10 @@ export default function ContactSection() {
                 </span>
                 <input
                   name="subject"
+                  maxLength={CONTACT_LIMITS.subject}
+                  required
+                  aria-invalid={invalid.includes("subject")}
+                  aria-describedby={invalid.includes("subject") ? "ct-error" : undefined}
                   placeholder="what's it about?"
                   disabled={submitting}
                   className="ct-input"
@@ -325,14 +358,25 @@ export default function ContactSection() {
                 </span>
                 <textarea
                   name="message"
+                  maxLength={CONTACT_LIMITS.message}
+                  required
+                  aria-invalid={invalid.includes("message")}
+                  aria-describedby={invalid.includes("message") ? "ct-error" : undefined}
                   rows={5}
                   placeholder="tell me about it…"
                   disabled={submitting}
                   className="ct-input ct-textarea"
                 />
               </label>
+              <input
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="ct-trap"
+              />
               {error && (
-                <p role="alert" className="ct-error">
+                <p id="ct-error" role="alert" className="ct-error">
                   {error}
                 </p>
               )}
@@ -627,6 +671,17 @@ const css = `
 
   .ct-input:focus {
     border-bottom-color: currentColor;
+  }
+
+  .ct-input[aria-invalid="true"] {
+    border-bottom-color: #d33a2c;
+  }
+
+  .ct-trap {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
   }
 
   .ct-input:disabled {

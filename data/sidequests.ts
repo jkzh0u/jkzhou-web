@@ -18,7 +18,7 @@ export const experiences: Experience[] = [
   {
     name: "wave to earth",
     logo: "/experiences/w2e.png",
-    blurb: "I had the privilege to be a photographer at their pieces tour in Toronto. Check it out on my photos page, [here](/photos/wave2earth2026)!",
+    blurb: "I had the privilege to be a photographer at their pieces tour in Toronto. Check out [my photos from the show](/photos/wave2earth2026)!",
   },
   {
     name: "HOSA Canada",

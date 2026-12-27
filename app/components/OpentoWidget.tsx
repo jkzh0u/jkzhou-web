@@ -66,7 +66,7 @@ export default function OpentoWidget() {
 
   if (!summary) {
     return (
-      <div className="flex h-full w-full items-center justify-center text-sm text-neutral-400">
+      <div className="flex h-full w-full items-center justify-center text-sm text-neutral-500">
         {failed ? "opento is offline right now" : "loading live data..."}
       </div>
     );
@@ -74,7 +74,7 @@ export default function OpentoWidget() {
 
   return (
     <div className="flex h-full w-full flex-col px-4 py-4 sm:px-6 sm:py-5" aria-label="live numbers from opento">
-      <div className="flex items-center justify-between text-xs font-medium text-neutral-400 lowercase">
+      <div className="flex items-center justify-between text-xs font-medium text-neutral-500 lowercase">
         <span className="flex items-center gap-1.5">
           <span className="relative flex size-1.5">
             <span className="absolute inline-flex size-full animate-ping rounded-full bg-red-500 opacity-75 motion-reduce:hidden" />
@@ -100,7 +100,7 @@ export default function OpentoWidget() {
             </span>
             <span className="text-xs text-neutral-500">{section.label}</span>
             {section.latest && (
-              <span className="mt-auto hidden truncate pt-1 text-xs text-neutral-400 sm:block">
+              <span className="mt-auto hidden truncate pt-1 text-xs text-neutral-500 sm:block">
                 {section.latest.headline}
               </span>
             )}

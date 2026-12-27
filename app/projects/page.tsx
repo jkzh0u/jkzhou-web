@@ -12,7 +12,7 @@ import ProjectFilter from "../components/ProjectFilter";
 export const metadata: Metadata = pageMetadata({
   title: "projects",
   description:
-    "my projects.",
+    "things jackson zhou has built: Super62 radio firmware, ABCanto, opento, a homelab and a TETRA PiSDR.",
   path: "/projects",
 });
 
@@ -102,7 +102,7 @@ function ProjectCard({ project }: { project: Project }) {
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`${project.name} on github`}
-              className="relative z-10 transition-opacity hover:opacity-60"
+              className="relative z-10 -m-1 p-1 transition-opacity hover:opacity-60"
             >
               <GithubIcon />
             </a>

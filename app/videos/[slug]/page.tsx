@@ -92,7 +92,7 @@ export default async function VideoPage({ params }: Params) {
         </div>
 
         <div className="load-reveal mt-8" style={{ animationDelay: "0.2s" }}>
-          <p className="text-sm text-neutral-400 lowercase">
+          <p className="text-sm text-neutral-500 lowercase">
             {video.tag} · {video.year}
           </p>
           <h1 className="mt-2 text-3xl font-semibold">{video.title}</h1>
@@ -109,7 +109,7 @@ export default async function VideoPage({ params }: Params) {
           >
             {newer ? (
               <Link href={`/videos/${newer.slug}`} className="group min-w-0">
-                <span className="inline-flex items-center gap-1 text-sm text-neutral-400">
+                <span className="inline-flex items-center gap-1 text-sm text-neutral-500">
                   <ArrowLeft className="size-3.5" aria-hidden="true" /> newer
                 </span>
                 <span className="mt-1 block truncate text-lg text-neutral-700 transition-colors group-hover:text-neutral-950">
@@ -121,7 +121,7 @@ export default async function VideoPage({ params }: Params) {
             )}
             {older && (
               <Link href={`/videos/${older.slug}`} className="group min-w-0 text-right">
-                <span className="inline-flex items-center gap-1 text-sm text-neutral-400">
+                <span className="inline-flex items-center gap-1 text-sm text-neutral-500">
                   older <ArrowRight className="size-3.5" aria-hidden="true" />
                 </span>
                 <span className="mt-1 block truncate text-lg text-neutral-700 transition-colors group-hover:text-neutral-950">

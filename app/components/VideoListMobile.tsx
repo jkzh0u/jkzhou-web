@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Link2, Loader2, Maximize, Play, Volume2, VolumeX } from 'lucide-react';
+import { Link2, Loader2, Maximize, Pause, Play, Volume2, VolumeX } from 'lucide-react';
 import type { ReelVideo } from './VideoReel';
 
 type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
@@ -295,6 +295,14 @@ export default function VideoListMobile({ videos }: { videos: ReelVideo[] }) {
                 <div className="vm-controls load-reveal" style={{ animationDelay: '0.15s' }}>
                     <span className="vm-now">{current.title}</span>
                     <div className="vm-buttons">
+                        <button
+                            type="button"
+                            className="vm-btn vm-btn--icon"
+                            onClick={togglePlay}
+                            aria-label={playing ? 'pause' : 'play'}
+                        >
+                            {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+                        </button>
                         <button type="button" className="vm-btn" onClick={toggleMute} aria-pressed={!muted}>
                             {muted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}
                             <span>{muted ? 'sound off' : 'sound on'}</span>

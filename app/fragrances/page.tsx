@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/seo";
 import { preload } from "react-dom";
 import FragranceShelf from "../components/FragranceShelf";
 import { COLLECTION } from "../components/fragranceCollection";
@@ -10,10 +11,11 @@ const PRINTS: Partial<Record<(typeof COLLECTION)[number]["id"], string[]>> = {
   ab: ["/ab-asad.png", "/ab-lattafa.png", "/ab-emblem.png", "/ab-medallion.png"],
 };
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "fragrances",
   description: "the fragrances on my shelf, their notes, and what i think of them.",
-};
+  path: "/fragrances",
+});
 
 export default function FragrancesPage() {
   // start these downloading with the page, so they are there by the time the bottles are built

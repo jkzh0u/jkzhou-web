@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import * as THREE from 'three';
 import gsap from 'gsap';
@@ -216,6 +216,14 @@ const easeInOut = (t: number) =>
         ? 2 * t * t
         : 1 - Math.pow(-2 * t + 2, 2) / 2;
 
+function subscribeMobile(onChange: () => void) {
+    const mq = window.matchMedia(MOBILE_QUERY);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+}
+
+const matchesMobile = () => window.matchMedia(MOBILE_QUERY).matches;
+
 export default function PhotographerHome({
     images = [],
     name = 'jackson zhou.',
@@ -230,21 +238,8 @@ export default function PhotographerHome({
         .map((card) => (typeof card === 'string' ? { src: card } : card))
         .filter((card) => Boolean(card.src));
 
-    const [isMobile, setIsMobile] = useState<boolean | null>(null);
-
-    useEffect(() => {
-        const mq = window.matchMedia(MOBILE_QUERY);
-
-        setIsMobile(mq.matches);
-
-        const onChange = (e: MediaQueryListEvent) => {
-            setIsMobile(e.matches);
-        };
-
-        mq.addEventListener('change', onChange);
-
-        return () => mq.removeEventListener('change', onChange);
-    }, []);
+    // null while rendering on the server, where the screen size is unknown
+    const isMobile = useSyncExternalStore<boolean | null>(subscribeMobile, matchesMobile, () => null);
 
     useEffect(() => {
         if (isMobile === null) return;

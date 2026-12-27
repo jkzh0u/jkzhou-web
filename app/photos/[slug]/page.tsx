@@ -54,7 +54,7 @@ export default async function AlbumPage({
   if (!album) notFound();
 
   return (
-    <div className="px-4 pt-24 sm:px-8 sm:pt-28 lg:px-28 lg:pt-32">
+    <main className="px-4 pt-24 sm:px-8 sm:pt-28 lg:px-28 lg:pt-32">
       <h1 className="load-reveal text-5xl font-bold">{album.title}</h1>
 
       <p
@@ -67,6 +67,6 @@ export default async function AlbumPage({
       <Suspense fallback={<AlbumGridSkeleton />}>
         <AlbumPhotos album={album} />
       </Suspense>
-    </div>
+    </main>
   );
 }

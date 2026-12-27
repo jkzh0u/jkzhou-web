@@ -629,7 +629,7 @@ function Stars({ value }: { value: number }) {
 function Meter({ label, value, words }: { label: string; value: number; words: string[] }) {
   return (
     <div>
-      <dt className="flex items-baseline justify-between text-xs text-neutral-400">
+      <dt className="flex items-baseline justify-between text-xs text-neutral-500">
         {label}
         <span className="font-medium text-neutral-800">{words[value - 1]}</span>
       </dt>
@@ -682,11 +682,11 @@ function Panel({ fragrance: f, onClose }: { fragrance: Fragrance; onClose: () =>
           </div>
           <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5 border-t border-neutral-100 pt-5 text-sm">
             <div>
-              <dt className="text-xs text-neutral-400">season</dt>
+              <dt className="text-xs text-neutral-500">season</dt>
               <dd className="mt-1 font-medium text-neutral-800">{f.wear.seasons}</dd>
             </div>
             <div>
-              <dt className="text-xs text-neutral-400">when</dt>
+              <dt className="text-xs text-neutral-500">when</dt>
               <dd className="mt-1 font-medium text-neutral-800">{f.wear.when}</dd>
             </div>
             <Meter label="projection" value={f.wear.projection} words={["intimate", "soft", "moderate", "strong", "huge"]} />
@@ -700,7 +700,7 @@ function Panel({ fragrance: f, onClose }: { fragrance: Fragrance; onClose: () =>
       <div className="mt-8 rounded-2xl bg-neutral-100/80 px-3 py-5">
         {f.notes.map((group) => (
           <div key={group.label} className="pb-5 last:pb-0">
-            <div className="mb-3 flex items-center gap-3 text-[10px] font-medium tracking-[0.2em] text-neutral-400 uppercase">
+            <div className="mb-3 flex items-center gap-3 text-[10px] font-medium tracking-[0.2em] text-neutral-500 uppercase">
               <span className="h-px flex-1 bg-neutral-200" />
               {group.label}
               <span className="h-px flex-1 bg-neutral-200" />
@@ -722,7 +722,7 @@ function Panel({ fragrance: f, onClose }: { fragrance: Fragrance; onClose: () =>
         ))}
       </div>
 
-      <div className="mt-auto flex flex-wrap justify-between gap-x-4 gap-y-1 pt-10 text-xs text-neutral-400">
+      <div className="mt-auto flex flex-wrap justify-between gap-x-4 gap-y-1 pt-10 text-xs text-neutral-500">
         <span>drag to look around it, scroll to zoom</span>
         <span>
           notes from{" "}
