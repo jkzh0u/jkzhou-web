@@ -19,7 +19,7 @@ const nextConfig: NextConfig = {
       { source: "/:path*", headers: securityHeaders },
       // files in public/ keep their names when they change, so they are not cached forever
       {
-        source: "/:dir(projects|experiences|og)/:file([^/]+\\.(?:mp4|jpg|png))",
+        source: "/:dir(projects|experiences|og)/:file([^/]+\\.(?:mp4|jpg|png|webp))",
         headers: [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" }],
       },
     ];
