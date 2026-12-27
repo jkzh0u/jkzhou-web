@@ -1390,10 +1390,10 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
       place: `${where.slice(0, 24)}  ${mhz5(hz)}`,
       plain: alarm,
     };
-    if (st.enc === "1") {
+    c.lock = st.enc === "1";
+    if (st.enc === "1" && st.dec !== "1") {
       c.state = "Encrypted";
       c.stateColor = col(WARN);
-      c.lock = true;
     } else if (st.voice === "1") {
       c.state = duration(n(st.va) + d.stAge);
       c.stateColor = col(TALK);

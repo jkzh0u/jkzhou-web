@@ -56,6 +56,7 @@ function Logo({
                     alt=""
                     fill
                     sizes="(max-width: 760px) 180px, 280px"
+                    unoptimized
                     draggable={false}
                 />
             </span>
