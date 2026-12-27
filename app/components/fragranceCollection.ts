@@ -97,11 +97,9 @@ const ALL: Fragrance[] = [
     year: 2024,
     mark: "/ns-mark.png",
     notes: [
-      { label: "top notes", items: [note("Grapefruit", 76), note("Bergamot", 75)] },
-      { label: "middle notes", items: [note("Ginger", 62)] },
-      { label: "base notes", items: [{ name: "Citrus Accord" }, note("Musk", 4)] },
+      { label: "fragrance notes", items: [note("Grapefruit", 76), note("Bergamot", 75), note("Ginger", 62)] },
     ],
-    take: "write what you think about it here.",
+    take: "my second symphony dupe. have not worn enough to rate.",
     source: { name: "Parfumo", url: "https://www.parfumo.com/Perfumes/bujairami/psycho" },
   },
   {
@@ -141,7 +139,7 @@ const ALL: Fragrance[] = [
       { label: "middle notes", items: [note("Cacao", 135), note("Nutmeg", 59), note("Davana", 907)] },
       { label: "base notes", items: [note("Bourbon Vanilla", 74), note("Amber", 54), note("Vetiver", 2)] },
     ],
-    take: "write what you think about it here.",
+    take: "it smells nice, but not my style.",
     source: { name: "Fragrantica", url: "https://www.fragrantica.com/search/?query=Lattafa%20Asad%20Bourbon" },
   },
 ];
