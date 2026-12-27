@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { loadMark } from "./marks";
 import { canvasTexture, caustic, printLine, SERIF } from "./swyBottle";
 
 /* ------------------------------------------------------------------
@@ -18,13 +19,13 @@ const LABEL = { w: 31, h: 44, top: H - 15 };
 const SANS = '"Avenir Next", Futura, "Century Gothic", "Trebuchet MS", Arial, sans-serif';
 
 // a round solid turned from a profile of [radius, height] points, closed on the axis at both ends
-const turned = (profile: [number, number][], segments = 96) => {
+export const turned = (profile: [number, number][], segments = 96) => {
   const pts = [new THREE.Vector2(0.001, profile[0][1]), ...profile.map(([r, y]) => new THREE.Vector2(r, y)),
     new THREE.Vector2(0.001, profile[profile.length - 1][1])];
   return new THREE.LatheGeometry(pts, segments);
 };
 // a profile with its bottom corner rounded on radius rb and its top corner on rt
-const rounded = (r: number, y0: number, y1: number, rb: number, rt: number): [number, number][] => {
+export const rounded = (r: number, y0: number, y1: number, rb: number, rt: number): [number, number][] => {
   const p: [number, number][] = [];
   for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2; p.push([r - rb + rb * Math.sin(a), y0 + rb - rb * Math.cos(a)]); }
   for (let i = 0; i <= 10; i++) { const a = (i / 10) * Math.PI / 2; p.push([r - rt + rt * Math.cos(a), y1 - rt + rt * Math.sin(a)]); }
@@ -130,13 +131,11 @@ export function buildNonStop({ mark }: { mark?: string } = {}) {
     let ctx: CanvasRenderingContext2D | undefined;
     const tex = canvasTexture(LW, LH, 64, (g) => { ctx = g; draw(g); });
     if (mark) {
-      const img = new Image();
-      img.onload = () => {
+      loadMark(mark).then((img) => {
         if (!ctx) return;
         const t = cutEmblem(img);
         ctx.clearRect(0, 0, LW, LH); draw(ctx, t); tex.needsUpdate = true; onChange();
-      };
-      img.src = mark;
+      }).catch(() => {});
     }
     const span = LW / (R + 0.15);
     const shape = new THREE.CylinderGeometry(R + 0.15, R + 0.15, LH, 32, 1, true, -span / 2, span);

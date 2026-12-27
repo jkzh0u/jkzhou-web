@@ -9,6 +9,10 @@ import { buildJoMalone } from "./jmBottle";
 import { buildLiquidBrun } from "./lbBottle";
 import { buildNonStop } from "./nsBottle";
 import { buildPsycho } from "./psBottle";
+import { buildMykonos } from "./myBottle";
+import { buildHawasIce } from "./hwBottle";
+import { buildAsadBourbon } from "./abBottle";
+import { marksReady } from "./marks";
 import { disposeScene, studio } from "./SwyViewer";
 import { COLLECTION, type Fragrance } from "./fragranceCollection";
 import { oliveVase, pothos } from "./shelfProps";
@@ -28,12 +32,15 @@ const DEPTH = LEDGE.d, BACK = -12;
 // For now every bottle stands on the top ledge, spaced along it; past four they spill onto the next
 const PER_LEDGE = Math.max(2, Math.min(5, COLLECTION.length));
 const SLOTS = Array.from({ length: PER_LEDGE }, (_, i) => (i - (PER_LEDGE - 1) / 2) * (PER_LEDGE > 2 ? 90 : 170));
-const HEIGHT: Record<Id, number> = { jm: 143, swy: 121, lb: 147, ns: 148, ps: 156 };
-const TURN: Record<Id, number> = { jm: 0.32, swy: -0.28, lb: 0.18, ns: 0, ps: 0.22 };
+const HEIGHT: Record<Id, number> = { jm: 143, swy: 121, lb: 147, ns: 148, ps: 156, my: 107, hw: 161, ab: 150 };
+const TURN: Record<Id, number> = { jm: 0.32, swy: -0.28, lb: 0.18, ns: 0, ps: 0.22, my: 0, hw: -0.2, ab: -0.15 };
 const SPOTS = Object.fromEntries(COLLECTION.map((f, i) => {
-  const ledge = LEDGES[Math.floor(i / PER_LEDGE) % LEDGES.length];
-  return [f.id, { x: ledge.x + SLOTS[i % PER_LEDGE], y: ledge.y, turn: TURN[f.id], height: HEIGHT[f.id] }];
-})) as Record<Id, { x: number; y: number; turn: number; height: number }>;
+  const row = Math.floor(i / PER_LEDGE), ledge = LEDGES[row % LEDGES.length];
+  // the lower ledge has the plants at its ends, so its bottles stand in the gap between them
+  const lower = COLLECTION.length - PER_LEDGE, k = i % PER_LEDGE;
+  const x = row === 0 ? SLOTS[k] : lower === 1 ? 10 : -40 + (k / (lower - 1)) * 100;
+  return [f.id, { row, x: ledge.x + x, y: ledge.y, turn: TURN[f.id], height: HEIGHT[f.id] }];
+})) as Record<Id, { row: number; x: number; y: number; turn: number; height: number }>;
 const BOTTLE_Z = BACK + DEPTH / 2 + 10;
 // what the camera keeps in view from the home position, in metres
 const VIEW = { halfW: 0.56, halfH: 0.36, x: -0.06, y: 0.2 };
@@ -205,8 +212,8 @@ function buildShelf() {
     (ledge === 1 ? lower : root).add(g);
   };
   // the pothos sits low enough to tuck under the top ledge; the olive stands clear of it at the far end
-  on(pothos(LEDGE.d - 112), 1, -110, 102);
-  on(oliveVase(), 1, 120, 88, 0.3);
+  on(pothos(LEDGE.d - 112), 1, -150, 102);
+  on(oliveVase(), 1, 158, 88, 0.3);
   return root;
 }
 
@@ -256,7 +263,7 @@ export default function FragranceShelf() {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.VSMShadowMap;
     const canvas = renderer.domElement;
-    canvas.className = "block h-full w-full touch-none outline-none";
+    canvas.className = "block h-full w-full touch-none outline-none opacity-0 transition-opacity duration-500";
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", "A steel shelf holding the fragrance collection");
     mount.appendChild(canvas);
@@ -312,9 +319,9 @@ export default function FragranceShelf() {
       return new THREE.CanvasTexture(c);
     })();
 
-    let needsRender = true;
+    let needsRender = true, ready = false, gone = false;
     const bottles = COLLECTION.map((f) => {
-      const bottle = ({ swy: buildBottle, jm: buildJoMalone, lb: buildLiquidBrun, ns: buildNonStop, ps: buildPsycho })[f.id]({ mark: f.mark });
+      const bottle = ({ swy: buildBottle, jm: buildJoMalone, lb: buildLiquidBrun, ns: buildNonStop, ps: buildPsycho, my: buildMykonos, hw: buildHawasIce, ab: buildAsadBourbon })[f.id]({ mark: f.mark });
       const spot = SPOTS[f.id];
       bottle.position.set(spot.x, spot.y, BOTTLE_Z);
       bottle.rotation.y = spot.turn;
@@ -335,8 +342,28 @@ export default function FragranceShelf() {
     const camera = new THREE.PerspectiveCamera(30, 1, 0.02, 10);
     const cam = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
     type Shot = typeof cam;
-    let fly: { from: Shot; to: Shot; start: number } | null = null;
+    let fly: { from: Shot; to: Shot; t: number } | null = null;
+    let subject: Id | null = null; // the bottle that stands alone, kept until the flight back is well under way
+    // A flight swings round what it looks at instead of cutting straight across, which after
+    // orbiting would take the camera through the bottle. The swing finishes before the pull-back does.
+    const arc = { a: new THREE.Spherical(), b: new THREE.Spherical(), v: new THREE.Vector3() };
+    const along = (from: Shot, to: Shot, k: number) => {
+      const e = ease(k), swing = ease(Math.min(1, k * 1.5));
+      arc.a.setFromVector3(arc.v.subVectors(from.pos, from.look));
+      arc.b.setFromVector3(arc.v.subVectors(to.pos, to.look));
+      const turn = Math.atan2(Math.sin(arc.b.theta - arc.a.theta), Math.cos(arc.b.theta - arc.a.theta)); // the short way round
+      arc.a.radius += (arc.b.radius - arc.a.radius) * e;
+      arc.a.phi += (arc.b.phi - arc.a.phi) * swing;
+      arc.a.theta += turn * swing;
+      cam.look.lerpVectors(from.look, to.look, e);
+      cam.pos.setFromSpherical(arc.a).add(cam.look);
+    };
     const wide = () => (mount.clientWidth || 1) >= 768;
+    // where a bottle stands now: those on the lower ledge move with it on narrow screens
+    const spotOf = (id: Id) => {
+      const s = SPOTS[id], moved = s.row % LEDGES.length === 1 && !wide();
+      return moved ? { ...s, x: s.x + LOWER_SHIFT.x, y: s.y + LOWER_SHIFT.y } : s;
+    };
     const goal = (id: Id | null): Shot => {
       const t = Math.tan((camera.fov * Math.PI) / 360);
       if (!id) {
@@ -345,7 +372,7 @@ export default function FragranceShelf() {
         return { pos: new THREE.Vector3(v.x, v.y + 0.015, d), look: new THREE.Vector3(v.x, v.y, 0) };
       }
       // close up on the bottle; the view offset (see frame) slides it into the space the panel leaves
-      const spot = SPOTS[id], h = spot.height / 1000;
+      const spot = spotOf(id), h = spot.height / 1000;
       const look = new THREE.Vector3(spot.x / 1000, (spot.y + spot.height / 2) / 1000, BOTTLE_Z / 1000);
       const d = wide()
         ? Math.max(h / (1.7 * t), 0.06 / (t * camera.aspect * 0.3))
@@ -384,8 +411,12 @@ export default function FragranceShelf() {
       const from = controls.enabled
         ? { pos: camera.position.clone(), look: controls.target.clone() }
         : { pos: cam.pos.clone(), look: cam.look.clone() };
+      // spend any leftover spin from the last drag, or it would kick in on the next zoom
+      controls.enableDamping = false; controls.update(); controls.enableDamping = true;
       controls.enabled = false;
-      fly = { from, to: goal(id), start: -1 };
+      place(from);
+      fly = { from, to: goal(id), t: 0 };
+      if (id) subject = id;
       bottles.forEach((b) => { b.userData.goalTurn = b.userData.turn; });
       if (id) bottleOf(id).userData.goalTurn = 0;
       focus.goal = id ? 1 : 0;
@@ -403,6 +434,11 @@ export default function FragranceShelf() {
       camera.aspect = w / h;
       const lower = shelf.getObjectByName("lower");
       if (lower) lower.position.set(wide() ? 0 : LOWER_SHIFT.x, wide() ? 0 : LOWER_SHIFT.y, 0);
+      bottles.forEach((b) => {
+        const spot = spotOf(b.userData.id as Id);
+        b.position.set(spot.x, spot.y + (b.userData.lift as number), BOTTLE_Z);
+        (b.userData.contact as THREE.Mesh).position.set(spot.x, spot.y + 0.3, BOTTLE_Z);
+      });
       shift = -1; frame(ease(focus.value));
       camera.updateProjectionMatrix();
       const g = goal(selectedRef.current);
@@ -457,7 +493,7 @@ export default function FragranceShelf() {
       const dt = lastFrame ? Math.min((now - lastFrame) / 1000, 0.05) : 0;
       lastFrame = now;
       if (focus.value !== focus.goal) {
-        const step = dt / 0.7;
+        const step = dt / (FLY_MS / 1000); // in step with the flight, so the picture doesn't drift sideways
         focus.value = focus.goal > focus.value ? Math.min(focus.goal, focus.value + step) : Math.max(focus.goal, focus.value - step);
         const f = ease(focus.value);
         frame(f);
@@ -468,19 +504,17 @@ export default function FragranceShelf() {
           m.opacity = base * (1 - f);
         });
         shelf.visible = focus.value < 1;
-        const chosen = selectedRef.current;
         bottles.forEach((b) => {
-          const keep = !chosen || b.userData.id === chosen || focus.value < 0.4;
+          const keep = b.userData.id === subject || focus.value < 0.4;
           b.visible = keep;
           (b.userData.contact as THREE.Mesh).visible = keep;
         });
         needsRender = true;
       }
       if (fly) {
-        if (fly.start < 0) fly.start = now; // timed on the frame clock, which can differ from performance.now
-        const k = Math.min(1, Math.max(0, (now - fly.start) / FLY_MS)), e = ease(k);
-        cam.pos.lerpVectors(fly.from.pos, fly.to.pos, e);
-        cam.look.lerpVectors(fly.from.look, fly.to.look, e);
+        fly.t += dt * 1000; // frame by frame, so a slow frame can't make it jump
+        const k = Math.min(1, fly.t / FLY_MS);
+        along(fly.from, fly.to, k);
         place(cam);
         if (k === 1) {
           if (selectedRef.current) settle(fly.to);
@@ -492,20 +526,27 @@ export default function FragranceShelf() {
         const lift = b.userData.lift as number, want = b.userData.id === hover ? 8 : 0;
         if (Math.abs(want - lift) > 0.05) {
           b.userData.lift = lift + (want - lift) * 0.2;
-          b.position.y = SPOTS[b.userData.id as Id].y + (b.userData.lift as number);
+          b.position.y = spotOf(b.userData.id as Id).y + (b.userData.lift as number);
           needsRender = true;
         }
         const turn = b.userData.goalTurn as number;
         if (Math.abs(turn - b.rotation.y) > 0.002) { b.rotation.y += (turn - b.rotation.y) * 0.08; needsRender = true; }
       });
       if (controls.enabled) controls.update();
-      if (!needsRender) return;
+      if (!needsRender || !ready) return;
       needsRender = false;
       renderer.render(scene, camera);
     };
     renderer.setAnimationLoop(loop);
+    // nothing shows until the logos are printed on, then the finished picture fades in
+    marksReady().then(() => {
+      if (gone) return;
+      ready = needsRender = true;
+      canvas.classList.remove("opacity-0");
+    });
 
     return () => {
+      gone = true;
       resizeObserver.disconnect();
       renderer.setAnimationLoop(null);
       canvas.removeEventListener("pointerdown", onDown);
@@ -616,8 +657,7 @@ function Panel({ fragrance: f, onClose }: { fragrance: Fragrance; onClose: () =>
             {f.house}
             <span className="mx-2 text-neutral-300">/</span>
             {f.kind}
-            <span className="mx-2 text-neutral-300">/</span>
-            {f.year}
+            {f.year && (<><span className="mx-2 text-neutral-300">/</span>{f.year}</>)}
           </p>
         </div>
         <button

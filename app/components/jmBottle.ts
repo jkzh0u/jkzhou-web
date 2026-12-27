@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { loadMark } from "./marks";
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { canvasTexture, caustic, edgeShade, loft, printLine, roundedBlock, type Section } from "./swyBottle";
 
@@ -193,12 +194,10 @@ export function buildJoMalone({ mark }: { mark?: string } = {}) {
     back.rotation.y = Math.PI; back.position.z = D / 2 + 0.28;
 
     if (mark) {
-      const img = new Image();
-      img.onload = () => {
+      loadMark(mark).then((img) => {
         if (!ctx) return;
         ctx.clearRect(0, 0, LW, LH); draw(ctx, img); tex.needsUpdate = true; onChange();
-      };
-      img.src = mark;
+      }).catch(() => {});
     }
   }
 

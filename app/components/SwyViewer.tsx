@@ -8,6 +8,10 @@ import { JM, buildJoMalone } from "./jmBottle";
 import { LB, buildLiquidBrun } from "./lbBottle";
 import { NS, buildNonStop } from "./nsBottle";
 import { PS, buildPsycho } from "./psBottle";
+import { MY, buildMykonos } from "./myBottle";
+import { HW, buildHawasIce } from "./hwBottle";
+import { AB, buildAsadBourbon } from "./abBottle";
+import { marksReady } from "./marks";
 
 const SPIN_SECONDS_PER_TURN = 22;
 const START_ANGLE = -0.45; // radians, 0 faces the print toward the viewer
@@ -22,6 +26,9 @@ const MODELS = {
   lb: { top: LB.top, margin: 14, build: buildLiquidBrun },
   ns: { top: NS.top, margin: 14, build: buildNonStop },
   ps: { top: PS.top, margin: 14, build: buildPsycho },
+  my: { top: MY.top, margin: 14, build: buildMykonos },
+  hw: { top: HW.top, margin: 14, build: buildHawasIce },
+  ab: { top: AB.top, margin: 14, build: buildAsadBourbon },
 };
 
 
@@ -96,10 +103,10 @@ export default function SwyViewer({ mark, model = "swy", size }: { mark?: string
     renderer.toneMappingExposure = 1;
 
     const canvas = renderer.domElement;
-    canvas.className = "block h-full w-full cursor-grab outline-none active:cursor-grabbing";
+    canvas.className = "block h-full w-full cursor-grab outline-none active:cursor-grabbing opacity-0 transition-opacity duration-500";
     canvas.setAttribute(
       "aria-label",
-      `3D model of a bottle of ${{ jm: "Wood Sage & Sea Salt", lb: "Liquid Brun", ns: "NonStop", ps: "Psycho", swy: "Stronger With You Intensely" }[model]}. Drag or use the left and right arrow keys to rotate.`,
+      `3D model of a bottle of ${{ jm: "Wood Sage & Sea Salt", lb: "Liquid Brun", ns: "NonStop", ps: "Psycho", my: "Mykonos", hw: "Hawas Ice", ab: "Asad Bourbon", swy: "Stronger With You Intensely" }[model]}. Drag or use the left and right arrow keys to rotate.`,
     );
     canvas.setAttribute("role", "img");
     canvas.tabIndex = 0;
@@ -175,7 +182,7 @@ export default function SwyViewer({ mark, model = "swy", size }: { mark?: string
     controls.maxPolarAngle = Math.PI * 0.62;
 
     // Only draw when something moved. The glass is expensive to render.
-    let needsRender = true;
+    let needsRender = true, ready = false, gone = false;
     bottle.userData.onChange = () => { needsRender = true; };
     controls.addEventListener("change", () => {
       needsRender = true;
@@ -270,11 +277,17 @@ export default function SwyViewer({ mark, model = "swy", size }: { mark?: string
         needsRender = true;
       }
       controls.update();
-      if (!needsRender) return;
+      if (!needsRender || !ready) return;
       needsRender = false;
       renderer.render(scene, camera);
     };
     renderer.setAnimationLoop(loop);
+    // nothing shows until the logos are printed on, then the finished picture fades in
+    marksReady().then(() => {
+      if (gone) return;
+      ready = needsRender = true;
+      canvas.classList.remove("opacity-0");
+    });
 
     const visibility = new IntersectionObserver(([entry]) => {
       renderer.setAnimationLoop(entry.isIntersecting ? loop : null);
@@ -282,6 +295,7 @@ export default function SwyViewer({ mark, model = "swy", size }: { mark?: string
     visibility.observe(stage);
 
     return () => {
+      gone = true;
       visibility.disconnect();
       resizeObserver.disconnect();
       renderer.setAnimationLoop(null);

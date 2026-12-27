@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { loadMark } from "./marks";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { canvasTexture, caustic, printLine, roundedBlock } from "./swyBottle";
 import { cutEmblem } from "./nsBottle";
@@ -8,19 +9,19 @@ import { cutEmblem } from "./nsBottle";
    X = width, Y = up (the base sits on y = 0), Z = depth (the label is on +Z)
 
    Sizes are measured from a straight-on studio shot, scaled from the glass's 56 mm width:
-   - a clear glass block 56 x 40 x 110 with softly rounded edges, every face cut in large diamond windows framed by bevelled bands
+   - a clear glass block, 56 mm square seen from above and 110 tall, with softly rounded edges, every face cut in large diamond windows framed by bevelled bands
    - 3 mm walls and a 10 mm solid base, filled with water-clear juice
-   - a square grey wooden cap 54 x 54 x 44.5, nearly the glass's width
+   - a square grey wooden cap 54 x 54 x 44.5, nearly the glass's width, BUJAIRAMI engraved through its stain to the raw wood
    - a slate label with a gold frame, 45 x 59, its top 27.5 mm under the top of the glass
 ------------------------------------------------------------------- */
 
-const W = 56, D = 40, H = 110, WALL = 3, BASE = 10;
+const W = 56, D = 56, H = 110, WALL = 3, BASE = 10;
 const CAP = { w: 54, h: 44.5 };
 export const PS = { w: W, d: D, top: H + 1 + CAP.h };
 const LABEL = { w: 45, h: 59, y: 53 };
 const SANS = '"Avenir Next", Futura, "Century Gothic", "Trebuchet MS", Arial, sans-serif';
 const BOLD_SERIF = 'Georgia, "Times New Roman", serif';
-// the cut: smooth diamond windows, 22 mm wide and 26 mm tall, on a lattice turned on its corners,
+// the cut: smooth diamond windows, two across each face, 27 mm wide and 26 mm tall, on a lattice turned on its corners,
 // framed by 3.6 mm bevelled bands that are rounded where they cross, like the real bottle's
 // the lattice wraps right round the bottle, bending over the rounded corners: its width is set so
 // a whole number of diamonds fits the glass's girth, so it meets itself without a seam
@@ -30,7 +31,8 @@ const DIA = { a: GIRTH / 16, b: 13 }, BAND = 1.8;
 // for a point on a face (mm, from the face's centre): which part of the cut it is on, and its slope
 const cutAt = (x: number, y: number) => {
   const { a, b } = DIA;
-  const u = (x / a + y / b) / 2, v = (x / a - y / b) / 2;
+  // the half steps put two whole diamonds side by side above and below the label
+  const u = (x / a + y / b + 1) / 2, v = (x / a - y / b + 1) / 2;
   const fu = u - Math.floor(u) - 0.5, fv = v - Math.floor(v) - 0.5;
   // a rounded square in (u, v): its corners blend, so the windows' corners and the bands' crossings are round
   const p = 14, m = Math.pow(Math.pow(Math.abs(fu), p) + Math.pow(Math.abs(fv), p), 1 / p);
@@ -97,6 +99,36 @@ const greyWood = () => canvasTexture(CAP.w, CAP.h, 24, (g, w, h) => {
   }
 });
 
+// the cap's top, sawn across the trunk: growth rings curving round a centre off the block's corner,
+// fine rays running out across them, and open pores as dots instead of the sides' long streaks
+const endGrain = () => canvasTexture(CAP.w, CAP.w, 24, (g, w, h) => {
+  g.fillStyle = '#86878a'; g.fillRect(0, 0, w, h);
+  let seed = 23; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const cx = w * 0.3, cy = h * 1.35, far = Math.hypot(w, cy) + 4;
+  const wobble = (a: number, r: number) => Math.sin(a * 5 + 1) * 0.9 + Math.sin(a * 13 + r * 0.05) * 0.3;
+  for (let r = 14; r < far; r += 1.1 + rnd() * 1.9) {
+    // each ring is a soft band ending in a thin dark line of late wood
+    const dark = 0.09 + rnd() * 0.13;
+    for (const [off, width, a] of [[-0.45, 0.8, dark * 0.35], [0, 0.22, dark]]) {
+      g.strokeStyle = `rgba(48,48,51,${a})`; g.lineWidth = width; g.beginPath();
+      for (let k = 0; k <= 120; k++) {
+        const t = -Math.PI + (k / 120) * Math.PI, q = r + off + wobble(t, r);
+        g.lineTo(cx + Math.cos(t) * q, cy + Math.sin(t) * q);
+      }
+      g.stroke();
+    }
+  }
+  for (let i = 0; i < 260; i++) {
+    const t = -Math.PI * rnd(), r0 = 14 + rnd() * far, r1 = r0 + 4 + rnd() * 16;
+    g.strokeStyle = `rgba(205,205,208,${0.05 + rnd() * 0.1})`; g.lineWidth = 0.06 + rnd() * 0.08;
+    g.beginPath(); g.moveTo(cx + Math.cos(t) * r0, cy + Math.sin(t) * r0); g.lineTo(cx + Math.cos(t) * r1, cy + Math.sin(t) * r1); g.stroke();
+  }
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = `rgba(42,42,45,${0.12 + rnd() * 0.25})`;
+    g.beginPath(); g.arc(rnd() * w, rnd() * h, 0.05 + rnd() * 0.08, 0, 6.29); g.fill();
+  }
+});
+
 // mark: the maker's logo, dark on a light ground; its crown and diamond are drawn in gold on the label
 export function buildPsycho({ mark }: { mark?: string } = {}) {
   const bottle = new THREE.Group();
@@ -130,7 +162,7 @@ export function buildPsycho({ mark }: { mark?: string } = {}) {
     const flat = (x0: number, z0: number, dx: number, dz: number, nx: number, nz: number) =>
       (t: number): [number, number, number, number] => [x0 + dx * t, z0 + dz * t, nx, nz];
     const bend = (cx: number, cz: number, a0: number) => (t: number): [number, number, number, number] => {
-      const ang = a0 - t / CORNER, nx = Math.sin(ang), nz = Math.cos(ang);
+      const ang = a0 + t / CORNER, nx = Math.sin(ang), nz = Math.cos(ang);
       return [cx + nx * CORNER, cz + nz * CORNER, nx, nz];
     };
     const lens = [hx, arc, 2 * hz, arc, 2 * hx, arc, 2 * hz, arc, hx];
@@ -172,8 +204,53 @@ export function buildPsycho({ mark }: { mark?: string } = {}) {
   add(geom, new THREE.MeshBasicMaterial({ map: maps.lines, transparent: true, opacity: 0.45, depthWrite: false }), 'Glass grooves', 6);
 
   /* ---------- cap ---------- */
-  const cap = add(new RoundedBoxGeometry(CAP.w, CAP.h, D + 2, 3, 1.2), m.wood, 'Cap');
+  const cap: THREE.Mesh = add(new RoundedBoxGeometry(CAP.w, CAP.h, CAP.w, 3, 1.2), m.wood, 'Cap');
+  // the box's faces come in the order right, left, top, bottom, front, back
+  const end = new THREE.MeshStandardMaterial({ name: 'end grain', map: endGrain(), roughness: 0.75, transparent: true });
+  cap.material = [m.wood, m.wood, end, end, m.wood, m.wood];
   cap.position.y = H + 1 + CAP.h / 2;
+  // the maker's name cut into the top of the cap, reading from the front, through the grey stain to the bare wood
+  {
+    const EW = 45, EH = 9;
+    let ctx: CanvasRenderingContext2D | undefined;
+    const tex = canvasTexture(EW, EH, 48, (g) => { ctx = g; });
+    loadMark('/ps-bujairami.png').then((img) => {
+      if (!ctx) return;
+      const cw = ctx.canvas.width, ch = ctx.canvas.height, px = cw / EW; // canvas pixels per mm
+      const pad = px * 0.5, lw = cw - 2 * pad, lh = (lw * img.height) / img.width, ly = (ch - lh) / 2;
+      const layer = (draw: (g: CanvasRenderingContext2D) => void) => {
+        const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+        const g = c.getContext('2d')!; g.imageSmoothingQuality = 'high'; draw(g); return c;
+      };
+      const word = (g: CanvasRenderingContext2D, dx = 0, dy = 0) => g.drawImage(img, pad + dx, ly + dy, lw, lh);
+      const around = layer((g) => { g.fillRect(0, 0, cw, ch); g.globalCompositeOperation = 'destination-out'; word(g); });
+      // the floor of the cut: pale bare wood, shaded by the top and left walls
+      const cut = layer((g) => {
+        g.fillStyle = '#e6c492'; g.fillRect(0, 0, cw, ch);
+        let seed = 5; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+        for (let i = 0; i < 260; i++) {
+          g.fillStyle = rnd() < 0.6 ? `rgba(140,88,42,${0.06 + rnd() * 0.2})` : `rgba(250,224,176,${0.1 + rnd() * 0.2})`;
+          g.fillRect(rnd() * cw, 0, px * (0.04 + rnd() * 0.16), ch);
+        }
+        g.shadowColor = 'rgba(50,26,8,0.9)'; g.shadowBlur = px * 0.14; g.shadowOffsetX = px * 0.05; g.shadowOffsetY = px * 0.11;
+        g.drawImage(around, 0, 0);
+        g.shadowColor = 'transparent';
+        g.globalCompositeOperation = 'destination-in'; word(g);
+      });
+      // the lower edge of the cut catches the light
+      const lip = layer((g) => {
+        word(g, px * 0.05, px * 0.09);
+        g.globalCompositeOperation = 'source-in'; g.fillStyle = 'rgba(225,225,228,0.6)'; g.fillRect(0, 0, cw, ch);
+        g.globalCompositeOperation = 'destination-out'; word(g);
+      });
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(lip, 0, 0); ctx.drawImage(cut, 0, 0);
+      tex.needsUpdate = true; onChange();
+    }).catch(() => {});
+    const name = add(new THREE.PlaneGeometry(EW, EH), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, transparent: true, depthWrite: false,
+      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.16 }), 'Cap engraving', 7);
+    name.rotation.x = -Math.PI / 2; name.position.y = PS.top + 0.05;
+  }
   // a gold collar just showing under the cap
   add(new THREE.CylinderGeometry(9, 9, 1.2, 40), new THREE.MeshStandardMaterial({ color: 0xd6b26a, metalness: 1, roughness: 0.25, transparent: true }), 'Collar')
     .position.y = H + 0.5;
@@ -204,9 +281,7 @@ export function buildPsycho({ mark }: { mark?: string } = {}) {
     let ctx: CanvasRenderingContext2D | undefined;
     const tex = canvasTexture(LW, LH2, 64, (g) => { ctx = g; draw(g); });
     if (mark) {
-      const img = new Image();
-      img.onload = () => { if (!ctx) return; ctx.clearRect(0, 0, LW, LH2); draw(ctx, cutEmblem(img)); tex.needsUpdate = true; onChange(); };
-      img.src = mark;
+      loadMark(mark).then((img) => { if (!ctx) return; ctx.clearRect(0, 0, LW, LH2); draw(ctx, cutEmblem(img)); tex.needsUpdate = true; onChange(); }).catch(() => {});
     }
     // a sticker on the outside, kept out of the glass's refraction and drawn over the cut
     const label = add(new THREE.PlaneGeometry(LW, LH2), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.15,

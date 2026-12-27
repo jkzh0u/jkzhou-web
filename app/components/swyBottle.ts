@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { loadMark } from "./marks";
 import { mergeGeometries, mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /* ------------------------------------------------------------------
@@ -425,14 +426,13 @@ export function buildBottle({ mark }: { mark?: string } = {}) {
     add(bottle, new THREE.PlaneGeometry(PW, TOP - BOTTOM), seen, 0, (TOP + BOTTOM) / 2, D / 2 + 0.4, 'Print from behind').renderOrder = 7;
     // The maker's mark, if given, on its own plane in the gap, scaled to fit and sat on the baseline
     if (mark) {
-      new THREE.TextureLoader().load(mark, (src) => {
+      loadMark(mark).then((img) => {
         // recoloured to the wordmark's etched grey, keeping only the image's shape
-        const img = src.image as HTMLImageElement, cv = document.createElement('canvas');
+        const cv = document.createElement('canvas');
         cv.width = img.width; cv.height = img.height;
         const g2 = cv.getContext('2d')!;
         g2.drawImage(img, 0, 0); g2.globalCompositeOperation = 'source-in';
         g2.fillStyle = '#8e8e90'; g2.fillRect(0, 0, cv.width, cv.height);
-        src.dispose();
         const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
         const k = Math.min(MARK.w / img.width, MARK.h / img.height), w = img.width * k, h = img.height * k;
         const y = 9.5 + h / 2 - 0.05;
@@ -444,7 +444,7 @@ export function buildBottle({ mark }: { mark?: string } = {}) {
         add(bottle, new THREE.PlaneGeometry(w, h), back, 0, y, D / 2 + 0.45, 'Mark from behind').renderOrder = 7;
         // the viewer only draws when something changes: tell it this did
         (bottle.userData.onChange as (() => void) | undefined)?.();
-      });
+      }).catch(() => {});
     }
   }
 
