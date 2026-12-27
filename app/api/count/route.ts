@@ -1,10 +1,11 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { COUNTING } from "@/lib/counting";
+import { countedPage } from "@/lib/pages";
 import { SITE_URL } from "@/lib/site";
 import { recordView } from "@/lib/visits";
 
 // Adds one page view to today's total (see VisitCounter.tsx for what makes it a visit too).
-// It takes no body and stores no path, address or browser. The answer is always an empty 204,
+// It takes no body, and stores which page it was but no address or browser. The answer is always an empty 204,
 // counted or not, so there is nothing to learn from it.
 
 const MINUTE = 60_000;
@@ -60,6 +61,9 @@ function shouldCount(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (shouldCount(request)) recordView(new URL(request.url).searchParams.get("visit") === "1");
+  if (shouldCount(request)) {
+    const { searchParams } = new URL(request.url);
+    recordView(await countedPage(searchParams.get("page")), searchParams.get("visit") === "1");
+  }
   return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
 }

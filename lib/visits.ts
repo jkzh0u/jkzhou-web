@@ -3,7 +3,8 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { COUNTING } from "@/lib/counting";
 
-// The site's own visitor counter: one row per day in a small SQLite file. It holds totals only,
+// The site's own visitor counter: one row per day, and one per page per day, in a small SQLite
+// file. It holds totals only,
 // nothing about who visited.
 //
 // VISITS_DB_PATH is where the file lives. In production its folder has to exist already (a docker
@@ -19,6 +20,8 @@ const EARLIER_VISITS = 3910;
 
 export type VisitDay = { date: string; visits: number; views: number };
 
+export type PageViews = { page: string; views: number };
+
 export type Visits =
   | {
       state: "ok";
@@ -27,6 +30,8 @@ export type Visits =
       total: number;
       /** Every day from the first one counted to today, at most WINDOW_DAYS of them */
       days: VisitDay[];
+      /** Views of each page over the last WINDOW_DAYS, most viewed first (see lib/pages.ts) */
+      pages: PageViews[];
     }
   | { state: "unavailable" };
 
@@ -77,6 +82,12 @@ function withDatabase<T>(work: (db: Database) => T): T | null {
           views INTEGER NOT NULL,
           visits INTEGER NOT NULL
         ) STRICT, WITHOUT ROWID;
+        CREATE TABLE IF NOT EXISTS pages (
+          day TEXT NOT NULL,
+          page TEXT NOT NULL,
+          views INTEGER NOT NULL,
+          PRIMARY KEY (day, page)
+        ) STRICT, WITHOUT ROWID;
         BEGIN IMMEDIATE;
         COMMIT;
       `); // the empty write fails here if the file is read-only
@@ -103,15 +114,21 @@ function addDays(date: string, days: number) {
   return moved.toISOString().slice(0, 10);
 }
 
-export function recordView(isVisit: boolean) {
-  withDatabase((db) =>
-    db
-      .prepare(
-        `INSERT INTO days (day, views, visits) VALUES (?, 1, ?)
-         ON CONFLICT (day) DO UPDATE SET views = views + 1, visits = visits + excluded.visits`,
-      )
-      .run(today(), isVisit ? 1 : 0),
-  );
+export function recordView(page: string, isVisit: boolean) {
+  withDatabase((db) => {
+    const day = today();
+    // both or neither: if one fails, closing the database undoes the other
+    db.exec("BEGIN IMMEDIATE");
+    db.prepare(
+      `INSERT INTO days (day, views, visits) VALUES (?, 1, ?)
+       ON CONFLICT (day) DO UPDATE SET views = views + 1, visits = visits + excluded.visits`,
+    ).run(day, isVisit ? 1 : 0);
+    db.prepare(
+      `INSERT INTO pages (day, page, views) VALUES (?, ?, 1)
+       ON CONFLICT (day, page) DO UPDATE SET views = views + 1`,
+    ).run(day, page);
+    db.exec("COMMIT");
+  });
 }
 
 export function readVisits(): Visits {
@@ -138,11 +155,20 @@ export function readVisits(): Visits {
         }
       }
 
+      const pages = db
+        .prepare(
+          `SELECT page, sum(views) AS views FROM pages WHERE day BETWEEN ? AND ?
+           GROUP BY page ORDER BY views DESC, page`,
+        )
+        .all(start, end)
+        .map((row) => ({ page: String(row.page), views: Number(row.views) }));
+
       return {
         state: "ok",
         today: end,
         total: EARLIER_VISITS + Number(all?.visits ?? 0),
         days,
+        pages,
       };
     }) ?? { state: "unavailable" }
   );

@@ -39,7 +39,7 @@ function count(path: string) {
   lastPath = path;
 
   try {
-    const url = `/api/count${firstView && isVisit() ? "?visit=1" : ""}`;
+    const url = `/api/count?page=${encodeURIComponent(path)}${firstView && isVisit() ? "&visit=1" : ""}`;
     if (!navigator.sendBeacon?.(url)) fetch(url, { method: "POST", keepalive: true }).catch(() => {});
   } catch {
     // never let counting break a page
