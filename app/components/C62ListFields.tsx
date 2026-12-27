@@ -14,6 +14,7 @@ import {
 } from "react";
 import { ArrowDown, ArrowUp, ClipboardPaste, Plus, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { plainText } from "@/lib/c62/chlistModel";
 import { BTN } from "./C62Ui";
 
 /* What the parts of the channel list editor share: inputs, the table every
@@ -30,18 +31,6 @@ export const LINK =
 
 /** Somewhere to go: a new nonce goes there again */
 export type Jump = { index: number; nonce: number };
-
-/** Printable ASCII only, as the list takes; accents and curly quotes made plain */
-export function plainText(text: string): string {
-  return text
-    .normalize("NFKD")
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201c\u201d]/g, '"')
-    .replace(/[\u2013\u2014]/g, "-")
-    .replace(/\s+/g, " ")
-    .replace(/[^\x20-\x7e]/g, "")
-    .trim();
-}
 
 /** A zone name as the list takes it: printable ASCII, no quote, 15 characters */
 export function cleanZone(text: string): string {

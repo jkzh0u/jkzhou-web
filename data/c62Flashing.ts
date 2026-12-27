@@ -62,6 +62,7 @@ export const flashing: FlashStep[] = [
           ["`super62.bin`", "the firmware (`zephyr.bin` if you built it)", "`0x000000`"],
           ["`dsp_firmware.bin`", "the DSP core's firmware, in the release (or downloaded by the build)", "`0x100000`"],
           ["`channels.bin`", "your [channel list](/projects/c62/channels): memory channels, and names for TETRA talkgroups", "`0x2c0000`"],
+          ["`lang.bin`", "optional: Spanish, French and Chinese for the radio's screen. without it the radio is in English", "`0x1c0000`"],
         ],
       },
     ],
@@ -310,6 +311,10 @@ sudo usermod -aG uucp "$USER"      # Arch`,
     0x100000 dsp_firmware.bin \`
     0x2c0000 channels.bin \`
     0x000000 zephyr.bin`,
+      },
+      {
+        type: "p",
+        text: "for another language on the screen, also flash `lang.bin` (in releases that have it, or your build) by adding `0x1c0000 lang.bin` to the command, then pick the language in settings > display > language. flash it again with each firmware update.",
       },
       {
         type: "p",

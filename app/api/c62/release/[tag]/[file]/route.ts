@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 // A Super62 release file, passed through: GitHub's release downloads don't
 // allow other sites' pages to fetch them. Only these files, from this repo.
 
-const FILES = new Set(["super62.bin", "dsp_firmware.bin", "SHA256SUMS.txt"]);
+const FILES = new Set(["super62.bin", "dsp_firmware.bin", "lang.bin", "SHA256SUMS.txt"]);
 const DOWNLOAD = "https://github.com/jkzh0u/Super62/releases/download/";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ tag: string; file: string }> }) {

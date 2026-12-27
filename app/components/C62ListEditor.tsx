@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Check, ChevronDown, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import C62Channels from "./C62Channels";
+import type { ChirpFile } from "./C62Chirp";
 import {
   Cell,
   EditTable,
@@ -512,9 +513,21 @@ function NavGroup({ title, children }: { title?: string; children: ReactNode }) 
   );
 }
 
-export default function C62ListEditor({ list, onChange }: { list: ChannelList; onChange: (l: ChannelList) => void }) {
+export default function C62ListEditor({
+  list,
+  onChange,
+  chirp,
+  onChirpClose,
+}: {
+  list: ChannelList;
+  onChange: (l: ChannelList) => void;
+  /** A CHIRP CSV file opened, shown with the channels until it's added or closed */
+  chirp: ChirpFile | null;
+  onChirpClose: () => void;
+}) {
   const set = <K extends keyof ChannelList>(key: K, value: ChannelList[K]) => onChange({ ...list, [key]: value });
-  const [tab, setTab] = useState("channels");
+  const [picked, setTab] = useState("channels");
+  const tab = chirp ? "channels" : picked;
   /** The row to show in the part picked, from a problem, a zone or a system */
   const [jump, setJump] = useState<Jump | null>(null);
   const [tetraOpen, setTetraOpen] = useState<boolean | null>(null);
@@ -523,6 +536,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
   const pick = (id: string) => {
     setTab(id);
     setJump(null);
+    if (chirp) onChirpClose();
   };
   const goTo = (section: string, index?: number) => {
     setTab(section);
@@ -637,7 +651,7 @@ export default function C62ListEditor({ list, onChange }: { list: ChannelList; o
         {tab === "channels" && (
           // Its panel is sticky: clip, not a scroll box, which would hold it in place
           <section aria-label="channels" className="overflow-x-clip pb-1">
-            <C62Channels list={list} onChange={onChange} focus={jump} />
+            <C62Channels list={list} onChange={onChange} focus={chirp ? null : jump} chirp={chirp} onChirpClose={() => pick("channels")} />
           </section>
         )}
         {tab === "zones" && <C62Zones list={list} onChange={onChange} onOpen={openChannel} />}

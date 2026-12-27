@@ -111,9 +111,10 @@ const GROUPS: { title: string; items: Setting[] }[] = [
     title: "transmit",
     items: [
       { key: "txoff", label: "transmit", kind: "options", options: [[0, "on"], [1, "off, every mode"]] },
+      { key: "bcl", label: "busy lockout", kind: "on" },
       {
         key: "micg",
-        label: "mic gain (digital modes)",
+        label: "mic gain",
         kind: "options",
         options: range(-4, 4, (v) => (v === 0 ? "normal" : `${v > 0 ? "+" : ""}${v * 3} dB`)),
       },
@@ -138,7 +139,7 @@ const GROUPS: { title: string; items: Setting[] }[] = [
         key: "scanst",
         label: "scan step",
         kind: "options",
-        options: [[0, "VFO step"], ...["1", "5", "6.25", "7.5", "10", "12.5", "15", "20", "25", "50", "100"].map((k, i): Option => [i + 1, `${k} kHz`])],
+        options: [[0, "VFO step"], ...["1", "5", "6.25", "7.5", "10", "12.5", "15", "20", "25", "50", "100", "3.125", "8.33"].map((k, i): Option => [i + 1, `${k} kHz`])],
       },
       { key: "dw", label: "dual-watch", kind: "on" },
       { key: "dwf", label: "watch freq", kind: "mhz", hint: "MHz, empty: not set" },

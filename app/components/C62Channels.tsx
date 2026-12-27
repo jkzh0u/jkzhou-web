@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { BTN } from "./C62Ui";
 import { formatMhz, withZones, zoneOrder, zonesIn, type Channel, type ChannelList, type Mode } from "@/lib/c62/chlistModel";
 import C62ChannelBulk from "./C62ChannelBulk";
+import C62Chirp, { type ChirpFile } from "./C62Chirp";
 import { commit, dropOn, freshChannel, inMode, inOrder, insertAt, moveShown, openDoc, patched, removeIds, travel, type Move, type Rows, type Tab } from "./C62ChannelOps";
 import ChannelPanel from "./C62ChannelPanel";
 import { INPUT, MODE_COLOUR, MODE_ORDER, SELECT, modeName } from "./C62ChannelParts";
@@ -47,11 +48,16 @@ export default function C62Channels({
   list,
   onChange,
   focus: goTo,
+  chirp,
+  onChirpClose,
 }: {
   list: ChannelList;
   onChange: (l: ChannelList) => void;
   /** Show this channel; again when nonce changes */
   focus?: { index: number; nonce: number } | null;
+  /** A CHIRP CSV file to add channels from */
+  chirp?: ChirpFile | null;
+  onChirpClose: () => void;
 }) {
   const [kept, setDoc] = useState(() => openDoc(list));
   const [tab, setTab] = useState<Tab>("all");
@@ -168,6 +174,16 @@ export default function C62Channels({
     setCurrent(r.added[0]);
     setHeld(r.added[0]);
     pending.current = { id: r.added[0], name };
+  };
+  /** A CHIRP file's channels, one undo step; they are ticked, to edit them together */
+  const addChirp = (r: Rows & { added: number[] }) => {
+    saveRows(r);
+    setTab("all");
+    clearFilters();
+    setTicked(new Set(r.added));
+    setCurrent(r.added[0]);
+    pending.current = { id: r.added[0], name: false };
+    onChirpClose();
   };
   const firstAt = () => ids.indexOf(targets[0]);
   const lastAt = () => ids.indexOf(targets[targets.length - 1]);
@@ -331,6 +347,8 @@ export default function C62Channels({
       </datalist>
 
       <div className="space-y-3">
+        {chirp && <C62Chirp key={chirp.nonce} file={chirp} doc={doc} zones={zones} onAdd={addChirp} onClose={onChirpClose} />}
+
         {/* modes */}
         <div role="group" aria-label="mode shown" className="flex flex-wrap gap-1">
           {(["all", ...MODE_ORDER] as Tab[]).map((m) => {

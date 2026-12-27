@@ -43,7 +43,7 @@ const SETTINGS: Setting[] = [
   {
     key: "transmit",
     label: "transmit",
-    applies: (c) => c.mode !== "M17" && c.mode !== "TETRA" && !c.am && !(c.mode === "NXDN" && c.trunk),
+    applies: (c) => c.mode !== "TETRA" && !c.am && !(c.mode === "NXDN" && c.trunk),
     options: [["on", "on"], ["off", "off"]],
     set: (c, v) => withTransmit(c, v === "on"),
   },

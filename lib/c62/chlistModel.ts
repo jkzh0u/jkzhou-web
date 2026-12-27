@@ -14,6 +14,9 @@ import {
   listString,
   MAX_PRIORITY,
   OPMODES,
+  SCAN_LISTS,
+  SCAN_SKIP,
+  scanWords,
   TF_ALARM,
   TF_EVERY,
   TF_ISSI,
@@ -76,6 +79,10 @@ export type Channel = {
   zone?: string;
   /** The other zones it is in: zonesIn() and withZones() */
   alsoIn?: string[];
+  /** its scan list (SL, 1 to 15), undefined for none */
+  scanList?: number;
+  /** the scan passes over it (SKIP) */
+  skip?: boolean;
 };
 
 /** Every zone a channel is in */
@@ -172,7 +179,8 @@ export const newChannel = (mode: Mode = "FM"): Channel => ({
   width: 25000,
   rxTone: "",
   txTone: "",
-  dmrTx: false,
+  // M17 channels transmit unless inhibited
+  dmrTx: mode === "M17",
   cps: false,
   key: "",
   trunk: "",
@@ -263,8 +271,17 @@ export function readList(text: string): ChannelList {
   // both; ZONE() ends one
   let zones: string[] = [];
   const pushChannel = list.channels.push.bind(list.channels);
-  list.channels.push = (...c: Channel[]) => pushChannel(...c.map((x) => (zones.length ? withZones(x, zones) : x)));
-  for (const { line, name, args } of items) {
+  // the SL and SKIP of the entry being read
+  let scan: Pick<Channel, "scanList" | "skip"> = {};
+  list.channels.push = (...c: Channel[]) => pushChannel(...c.map((x) => (zones.length ? withZones({ ...x, ...scan }, zones) : { ...x, ...scan })));
+  for (const { line, name, args: given } of items) {
+    let args = given;
+    scan = {};
+    if (name.endsWith("_CHANNEL")) {
+      const words = scanWords(line, given);
+      args = words.args;
+      scan = { ...(words.list ? { scanList: words.list } : {}), ...(words.skip ? { skip: true } : {}) };
+    }
     const s = (i: number) => ascii(listString(args[i], line));
     if (name === "ZONE") {
       zones = args.length && args[0].trim() ? args.map((_, i) => s(i)) : [];
@@ -273,7 +290,7 @@ export function readList(text: string): ChannelList {
     }
     if (name === "CPS_CHANNEL") {
       const f = n(args[1], line);
-      list.channels.push({ ...newChannel(MODE_OF[n(args[2], line)]), name: s(0), rx: f, cps: true });
+      list.channels.push({ ...newChannel(MODE_OF[n(args[2], line)]), name: s(0), rx: f, cps: true, dmrTx: false });
     } else if (name === "FM_CHANNEL") {
       list.channels.push({
         ...newChannel("FM"),
@@ -370,6 +387,14 @@ export function readList(text: string): ChannelList {
       }
       const tx = rest[0] === "TX";
       list.channels.push({ ...newChannel(mode), name: s(0), rx: n(args[1], line), width: 12500, dmrTx: tx, p25TxHz: tx ? txHz : 0, ...(rpt ? { rpt } : {}) });
+    } else if (name === "M17_CHANNEL") {
+      const tx = !args.slice(2).some((a) => a.trim() === "RX_ONLY");
+      let txHz = 0;
+      for (const a of args.slice(2)) {
+        const m = /^TX\((.+)\)$/.exec(a.trim());
+        if (m) txHz = n(m[1], line);
+      }
+      list.channels.push({ ...newChannel("M17"), name: s(0), rx: n(args[1], line), dmrTx: tx, p25TxHz: txHz });
     } else if (name === "DPMR_CHANNEL") {
       const c: Channel = { ...newChannel("DPMR"), name: s(0), rx: n(args[1], line), width: 12500 };
       for (const a of args.slice(2)) {
@@ -502,7 +527,13 @@ function writeFlags(f: Flags, known: Set<string>): string {
   return parts.length ? parts.join(" | ") : "0";
 }
 
+/** a channel's entry, with its SL and SKIP at the end */
 function writeChannel(c: Channel): string {
+  const words = `${c.scanList ? `, SL(${c.scanList})` : ""}${c.skip ? ", SKIP" : ""}`;
+  return `${writeEntry(c).slice(0, -1)}${words})`;
+}
+
+function writeEntry(c: Channel): string {
   const name = quote(c.name);
   if (c.mode === "FM") {
     if (c.am) return `FM_CHANNEL(${name}, ${c.rx}, 0, AM, ${c.rxTone || 0}, ${c.txTone || 0})`;
@@ -525,6 +556,7 @@ function writeChannel(c: Channel): string {
     return `P25_CHANNEL(${name}, ${c.rx}, ${tx}${nac}${own})`;
   }
   if ((c.mode === "DSTAR" || c.mode === "YSF") && (!c.cps || c.dmrTx)) return `${c.mode}_CHANNEL(${name}, ${c.rx}${c.dmrTx ? `, ${tx}` : ""}${c.mode === "DSTAR" && c.dmrTx && c.rpt ? `, RPT(${quote(c.rpt)})` : ""})`;
+  if (c.mode === "M17" && (!c.cps || c.dmrTx)) return `M17_CHANNEL(${name}, ${c.rx}${c.dmrTx ? (tx === "TX" ? "" : `, ${tx}`) : ", RX_ONLY"})`;
   if (c.mode === "DPMR" && (!c.cps || c.dmrTx || c.dpmrCc !== undefined)) {
     const to = c.dpmrTo ? `, TO(${quote(dpmrIdWord(c.dpmrTo))})` : "";
     return `DPMR_CHANNEL(${name}, ${c.rx}${c.dpmrCc === undefined ? "" : `, CC(${c.dpmrCc})`}${c.dmrTx ? `, ${tx}${to}` : ""})`;
@@ -606,6 +638,18 @@ export function filterId(text: string): string {
 
 export const PRIORITIES = Array.from({ length: MAX_PRIORITY + 1 }, (_, i) => i);
 
+/** Printable ASCII only, as the list takes; accents and curly quotes made plain */
+export function plainText(text: string): string {
+  return text
+    .normalize("NFKD")
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2013\u2014]/g, "-")
+    .replace(/\s+/g, " ")
+    .replace(/[^\x20-\x7e]/g, "")
+    .trim();
+}
+
 /** MHz text to Hz, or null */
 export function parseMhz(text: string): number | null {
   const t = text.trim();
@@ -656,7 +700,7 @@ export function imageExtent(data: Uint8Array): number {
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let end = v.getUint32(8, true);
   if (end > data.length) return end;
-  for (const magic of ["DMRC", "TGFM", "KEYS", "ZONE"]) {
+  for (const magic of ["DMRC", "TGFM", "KEYS", "ZONE", "SCNL"]) {
     const at = align4(end);
     if (at + 16 > 0x10000) return end;
     if (at + 16 > data.length) return at + 16;
@@ -712,9 +756,10 @@ export function readImage(data: Uint8Array): ChannelList {
       // it keeps its width but can have the rest, which is read below (digital
       // modes have one width whatever the record says)
       c.cps = true;
-    } else if (mode === "DMR" || mode === "NXDN" || mode === "P25" || mode === "DSTAR" || mode === "YSF") {
+      c.dmrTx = false;
+    } else if (mode === "DMR" || mode === "NXDN" || mode === "P25" || mode === "DSTAR" || mode === "YSF" || mode === "M17") {
       if (mode === "NXDN" && flags & NXDN96) c.nxdn96 = true;
-      c.width = mode === "DMR" ? 25000 : 12500;
+      c.width = mode === "DMR" || mode === "M17" ? 25000 : 12500;
       if (mode === "NXDN") c.trunk = flags & CONTROL ? "CC" : flags & TRAFFIC ? "TRUNK" : "";
       // DMR: the colour code + 1 in the receive tone byte
       if (mode === "DMR" && (u8(at + 15) & 0x1f) >= 1 && (u8(at + 15) & 0x1f) <= 16) c.dmrCc = (u8(at + 15) & 0x1f) - 1;
@@ -881,7 +926,30 @@ export function readImage(data: Uint8Array): ChannelList {
       if (c) list.channels[n] = withZones(c, [...zonesIn(c), zname]);
     }
   }
+  if (zoneSize) readScan(list, data, align4(zoneAt + zoneSize), whole);
   return list;
+}
+
+/** the scan lists after the zones, taken as the firmware takes them: all or none */
+function readScan(list: ChannelList, data: Uint8Array, at: number, whole: (at: number, magic: string, headerSize: number, sizeAt: number, crcAt: number) => number) {
+  const size = whole(at, "SCNL", 16, 8, 12);
+  if (!size) return;
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const n = v.getUint16(at + 6, true);
+  if (v.getUint16(at + 4, true) !== 1 || size !== 16 + 4 * n) return;
+  const entries: { ch: number; scanList: number; flags: number }[] = [];
+  for (let i = 0, last = -1; i < n; i++) {
+    const r = at + 16 + 4 * i;
+    const e = { ch: v.getUint16(r, true), scanList: data[r + 2], flags: data[r + 3] };
+    if (e.ch <= last || e.ch >= list.channels.length || e.scanList > SCAN_LISTS || e.flags & ~SCAN_SKIP || (!e.scanList && !e.flags)) return;
+    last = e.ch;
+    entries.push(e);
+  }
+  for (const e of entries) {
+    const c = list.channels[e.ch];
+    if (e.scanList) c.scanList = e.scanList;
+    if (e.flags & SCAN_SKIP) c.skip = true;
+  }
 }
 
 /** Read the channel list image the radio holds, through a burner in burn

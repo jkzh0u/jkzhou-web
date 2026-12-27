@@ -3,6 +3,7 @@
 // draws it, with its own fonts.
 
 import { RADIO_FONTS, type GfxFont } from "./radioFonts";
+import { GLYPHS_CN, GLYPHS_TW } from "./radioGlyphs";
 
 export const DRAW_W = 160;
 export const DRAW_H = 128;
@@ -29,6 +30,8 @@ export type DrawItem =
       c: Rgba;
       text: string;
     };
+
+const utf8 = new TextDecoder();
 
 /** A frame's list, or null if it doesn't read */
 export function parseDisplayList(b: Uint8Array): DrawItem[] | null {
@@ -68,7 +71,7 @@ export function parseDisplayList(b: Uint8Array): DrawItem[] | null {
         clipBot: i16(at + 10),
         maxX: u16(at + 12),
         c: rgba(at + 14),
-        text: String.fromCharCode(...b.subarray(at + 19, at + 19 + n)),
+        text: utf8.decode(b.subarray(at + 19, at + 19 + n)),
       });
       at += 19 + n;
     }
@@ -93,20 +96,94 @@ function font(i: number): Font {
   return f;
 }
 
-/** Each set pixel of a glyph, as the radio draws it (graphics.c) */
-function glyphPixels(f: Font, ch: number, x: number, y: number, put: (px: number, py: number) => void) {
-  if (ch < f.first || ch > f.last) return 0;
-  const g = (ch - f.first) * 6;
-  let bo = f.glyphs[g];
-  const w = f.glyphs[g + 1], h = f.glyphs[g + 2], adv = f.glyphs[g + 3];
-  const xo = f.glyphs[g + 4], yo = f.glyphs[g + 5];
-  let bits = 0, bit = 0;
-  for (let yy = 0; yy < h; yy++)
-    for (let xx = 0; xx < w; xx++) {
-      if (!(bit++ & 7)) bits = f.bits[bo++];
-      if (bits & 0x80) put(x + xo + xx, y + yo + yy);
-      bits = (bits << 1) & 0xff;
+type Put = (px: number, py: number, scale: number) => void;
+
+/** A packed 1-bit bitmap, its top left at (x, y); rows above minY left out */
+function bitmapPixels(
+  bits: Uint8Array, at: number, w: number, h: number, x: number, y: number,
+  scale: number, put: Put, minY = -Infinity, turned = false,
+) {
+  for (let yy = 0, bit = 0; yy < h; yy++)
+    for (let xx = 0; xx < w; xx++, bit++) {
+      if (!(bits[at + (bit >> 3)] & (0x80 >> (bit & 7)))) continue;
+      const py = y + (turned ? h - 1 - yy : yy) * scale;
+      if (py >= minY) put(x + (turned ? w - 1 - xx : xx) * scale, py, scale);
     }
+}
+
+/* Accented Latin letters are the ASCII glyph with an accent drawn on it
+ * (graphics.c latin[]): the letter, and the accent's number */
+const ACUTE = 0, GRAVE = 1, CIRC = 2, TILDE = 3, DIAER = 4, CEDILLA = 5, TURNED = 6;
+const ACCENT_ROWS = [[0x04, 0x08], [0x08, 0x04], [0x04, 0x0a], [0x0d, 0x16], [0x00, 0x0a], [0x04, 0x08]];
+const LATIN: Record<string, [string, number]> = Object.fromEntries(
+  (
+    [
+      ["¡!", TURNED], ["¿?", TURNED], ["ÀAÈEàaèeùu", GRAVE], ["ÁAÉEÍIÓOÚUáaéeíióoúu", ACUTE],
+      ["ÂAÊEÎIÔOâaêeîiôoûu", CIRC], ["ÑNñn", TILDE], ["ÜUëeïiüu", DIAER], ["ÇCçc", CEDILLA],
+    ] as [string, number][]
+  ).flatMap(([pairs, accent]) =>
+    Array.from({ length: pairs.length / 2 }, (_, i) => [pairs[2 * i], [pairs[2 * i + 1], accent]]),
+  ),
+);
+
+/* The language pack's 12x12 glyphs (i18n.h) */
+function readGlyphs(packed: string) {
+  const map = new Map<number, Uint8Array>();
+  for (let at = 0; at < packed.length; at += 40) {
+    const bits = new Uint8Array(18);
+    for (let k = 0; k < 18; k++) bits[k] = parseInt(packed.substr(at + 4 + 2 * k, 2), 16);
+    map.set(parseInt(packed.substr(at, 4), 16), bits);
+  }
+  return map;
+}
+let cnGlyphs: Map<number, Uint8Array> | undefined;
+let twGlyphs: Map<number, Uint8Array> | undefined;
+
+/** Whether a frame is in Traditional Chinese: it has a character only that uses */
+function isTraditional(items: DrawItem[]) {
+  cnGlyphs ??= readGlyphs(GLYPHS_CN);
+  twGlyphs ??= readGlyphs(GLYPHS_TW);
+  return items.some(
+    (it) => it.k === "text" && [...it.text].some((ch) => {
+      const cp = ch.codePointAt(0)!;
+      return twGlyphs!.has(cp) && !cnGlyphs!.has(cp);
+    }),
+  );
+}
+
+/**
+ * Each set pixel of a character with its origin on the baseline at (x, y), as
+ * the radio draws it (graphics.c draw_char). @return how far it advances.
+ */
+function charPixels(f: Font, cp: number, x: number, y: number, tw: boolean, put: Put): number {
+  let accent: number | undefined;
+  if (cp < f.first || cp > f.last) {
+    const latin = LATIN[String.fromCodePoint(cp)];
+    if (!latin) {
+      const bits = (tw ? twGlyphs!.get(cp) : undefined) ?? cnGlyphs!.get(cp) ?? twGlyphs!.get(cp);
+      if (!bits) return 0;
+      const s = f.yAdvance >= 28 ? 2 : 1;
+      bitmapPixels(bits, 0, 12, 12, x, y - 10 * s, s, put);
+      return 12 * s;
+    }
+    cp = latin[0].charCodeAt(0);
+    accent = latin[1];
+  }
+  const g = (cp - f.first) * 6;
+  const [bo, w, h, adv, xo, yo] = f.glyphs.slice(g, g + 6);
+  let top = y + yo;
+  let minY = -Infinity;
+  // An accented i loses its dot
+  if (accent !== undefined && cp === 0x69) top = minY = y + f.glyphs[(0x78 - f.first) * 6 + 5];
+  bitmapPixels(f.bits, bo, w, h, x + xo, y + yo, 1, put, minY, accent === TURNED);
+  if (accent !== undefined && accent !== TURNED) {
+    const s = f.yAdvance >= 28 ? 2 : 1;
+    const ax = x + xo + Math.trunc((w - 5 * s) / 2);
+    const ay = accent === CEDILLA ? y + yo + h : top - 3 * s;
+    for (let row = 0; row < 2; row++)
+      for (let col = 0; col < 5; col++)
+        if (ACCENT_ROWS[accent][row] & (0x10 >> col)) put(ax + col * s, ay + row * s, s);
+  }
   return adv;
 }
 
@@ -125,6 +202,7 @@ export function rasterize(items: DrawItem[]): Uint16Array {
         ((((255 - a) * or + a * r) / 255) << 11) | ((((255 - a) * og + a * g) / 255) << 5) | (((255 - a) * ob + a * b) / 255);
     } else fb[x + y * DRAW_W] = (r << 11) | (g << 5) | b;
   };
+  const tw = isTraditional(items);
   for (const it of items) {
     if (it.k === "rect") {
       for (let y = it.y; y < it.y + it.h; y++)
@@ -169,10 +247,13 @@ export function rasterize(items: DrawItem[]): Uint16Array {
     } else {
       const f = font(it.font);
       let x = it.x;
-      for (const ch of it.text)
-        x += glyphPixels(f, ch.charCodeAt(0), x, it.y, (px, py) => {
-          if (py >= it.clipTop && py <= it.clipBot && py >= 0 && px >= 0 && px < it.maxX) set(px, py, it.c);
-        });
+      const put: Put = (px, py, scale) => {
+        for (let dy = 0; dy < scale; dy++)
+          for (let dx = 0; dx < scale; dx++)
+            if (py + dy >= it.clipTop && py + dy <= it.clipBot && py + dy >= 0 && px + dx >= 0 && px + dx < it.maxX)
+              set(px + dx, py + dy, it.c);
+      };
+      for (const ch of it.text) x += charPixels(f, ch.codePointAt(0)!, x, it.y, tw, put);
     }
   }
   return fb;

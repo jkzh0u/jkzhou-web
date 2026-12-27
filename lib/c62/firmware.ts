@@ -1,12 +1,31 @@
 // What may be written where on the C62's 4 MB flash. The loader only writes
-// these three partitions; the radio's calibration (0x3b0000) and the factory
+// these four places; the radio's calibration (0x3b0000) and the factory
 // areas are never touched.
 
 export const FIRMWARE_ADDR = 0x000000;
 export const DSP_ADDR = 0x100000;
 export const CHANNELS_ADDR = 0x2c0000;
+/** The other languages of the interface, in the unused end of the DSP's partition */
+export const LANG_ADDR = 0x1c0000;
+const LANG_SIZE = 0x40000;
 /** Two banks of 64 kB where the list edited on the radio is kept (read only here) */
-export const EDIT_ADDR = 0x380000;
+export const EDIT_ADDR = 0x320000;
+/** Where older firmware kept them */
+const OLD_EDIT_ADDR = 0x380000;
+
+/**
+ * Where to read the edited list from, as the radio does: the old place while
+ * neither bank of the new one has a valid header.
+ */
+export async function editAddr(read: (addr: number, size: number) => Promise<Uint8Array>): Promise<number> {
+  for (const addr of [EDIT_ADDR, EDIT_ADDR + 0x10000]) {
+    const h = await read(addr, 28);
+    const v = new DataView(h.buffer, h.byteOffset, h.byteLength);
+    // "OCHE", then the CRC of the header
+    if (v.getUint32(0, true) === 0x4548434f && v.getUint32(24, true) === crc32(h.subarray(0, 24))) return EDIT_ADDR;
+  }
+  return OLD_EDIT_ADDR;
+}
 /** The firmware and the DSP firmware each have a 1 MB partition */
 export const PARTITION_SIZE = 0x100000;
 
@@ -49,6 +68,24 @@ export function checkFirmware(data: Uint8Array): string | undefined {
     throw new FirmwareError("this isn't Super62: only Super62 (or OpenRTX for the C62) can be written here");
   const text = new TextDecoder("latin1").decode(data);
   return text.match(/(?:super62|c62)-v\d+\.\d+\.\d+[\w.+-]*/)?.[0];
+}
+
+function crc32(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return ~crc >>> 0;
+}
+
+/** Check that a file is a whole language pack (lang.bin, the firmware's i18n.c) */
+export function checkLang(data: Uint8Array): void {
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if (data.length < 20 || new TextDecoder().decode(data.subarray(0, 4)) !== "S62L" || v.getUint16(4, true) !== 1)
+    throw new FirmwareError("this isn't a language pack: use lang.bin from build_c62/zephyr/");
+  if (data.length > LANG_SIZE || v.getUint32(12, true) !== data.length || v.getUint32(16, true) !== crc32(data.subarray(20)))
+    throw new FirmwareError("this language pack is damaged or cut short");
 }
 
 export async function sha256(data: Uint8Array): Promise<string> {

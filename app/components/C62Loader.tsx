@@ -6,21 +6,25 @@ import Link from "next/link";
 import { buildChannelList, checkImage, ListError, type BuildResult } from "@/lib/c62/chlist";
 import { BurnError, CskBurner, explainSerialError, webSerial } from "@/lib/c62/cskburn";
 import { emptyList, pullBest, readImage, readList, writeList, type ChannelList } from "@/lib/c62/chlistModel";
+import { writeChirp } from "@/lib/c62/chirpCsv";
 import C62ListEditor, { listProblems } from "./C62ListEditor";
+import type { ChirpFile } from "./C62Chirp";
 import { BTN, BTN_MAIN, BTN_PRIMARY, Badge, Card, INPUT, Segmented, Toggle } from "./C62Ui";
 import { Button } from "@/app/components/ui/button";
 import { Progress } from "@/app/components/ui/progress";
 import { Separator } from "@/app/components/ui/separator";
-import { ChevronDown, Download, FilePlus2, FolderOpen, HardDriveDownload, HardDriveUpload, Radio, Zap } from "lucide-react";
+import { ChevronDown, Download, FilePlus2, FileSpreadsheet, FolderOpen, HardDriveDownload, HardDriveUpload, Radio, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
   CHANNELS_ADDR,
-  EDIT_ADDR,
+  editAddr,
   DSP_ADDR,
   FIRMWARE_ADDR,
+  LANG_ADDR,
   FirmwareError,
   PARTITION_SIZE,
   checkFirmware,
+  checkLang,
   parseSums,
   sha256,
 } from "@/lib/c62/firmware";
@@ -88,6 +92,10 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
   const [release, setRelease] = useState<Release | null>(null);
   const [firmware, setFirmware] = useState<Firmware | null>(null);
   const [writeDsp, setWriteDsp] = useState(true);
+  /** The language pack that goes with the firmware chosen, if there is one */
+  const [lang, setLang] = useState<Uint8Array | null>(null);
+  const [writeLang, setWriteLang] = useState(true);
+  const [langError, setLangError] = useState("");
   const [fwError, setFwError] = useState("");
   const [fwLoading, setFwLoading] = useState(false);
   const releaseFiles = useRef(new Map<string, Promise<Uint8Array>>());
@@ -101,6 +109,8 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
   const [listName, setListName] = useState("channels");
   /** The opened file had comments, which the table doesn't keep */
   const [hadComments, setHadComments] = useState(false);
+  /** A CHIRP CSV file opened, not added yet */
+  const [chirp, setChirp] = useState<ChirpFile | null>(null);
   const [nxdn, setNxdn] = useState(true);
   const [ready, setReady] = useState<Ready | null>(null);
   const [error, setError] = useState("");
@@ -172,13 +182,24 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
     fwChoice.current = source;
     setFirmware(null);
     setFwError("");
+    setLang(null);
+    setLangError("");
     setStep("idle");
     if (source !== "release") return;
     setFwLoading(true);
     try {
       const image = await releaseFile("super62.bin");
       checkFirmware(image);
+      // Releases before the translations have no lang.bin
+      const sums = await fetch(`${RELEASE_API}/${release?.tag}/SHA256SUMS.txt`);
+      if (!sums.ok) throw new FirmwareError(`could not fetch SHA256SUMS.txt (${sums.status})`);
+      let pack: Uint8Array | null = null;
+      if (parseSums(await sums.text()).has("lang.bin")) {
+        pack = await releaseFile("lang.bin");
+        checkLang(pack);
+      }
       if (fwChoice.current !== "release") return;
+      setLang(pack);
       setFirmware({ image, summary: `${release?.name}: ${kb(image.length)}, checksum matches the release.` });
     } catch (e) {
       if (fwChoice.current === "release") setFwError(e instanceof Error ? e.message : String(e));
@@ -198,6 +219,21 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
       setFirmware({ image, summary: `${file.name}: Super62${version ? ` ${version}` : ""}, ${kb(image.length)}.` });
     } catch (e) {
       setFwError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const pickLang = async (file: File | undefined) => {
+    if (!file) return;
+    setLang(null);
+    setLangError("");
+    setStep("idle");
+    const data = new Uint8Array(await file.arrayBuffer());
+    try {
+      checkLang(data);
+      setLang(data);
+      setWriteLang(true);
+    } catch (e) {
+      setLangError(e instanceof Error ? e.message : String(e));
     }
   };
 
@@ -254,9 +290,25 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
     try {
       setTable(readList(text));
       setView("table");
+      return true;
     } catch (e) {
       setError(`the table can't show this yet: ${e instanceof Error ? e.message : String(e)}`);
+      return false;
     }
+  };
+
+  /** A CHIRP CSV file: the table shows what it would add */
+  const pickChirp = async (file: File | undefined) => {
+    if (!file) return;
+    const bytes = await file.arrayBuffer();
+    let source: string;
+    try {
+      source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      source = new TextDecoder("windows-1252").decode(bytes); // saved by a spreadsheet
+    }
+    if (view === "text" && !showTable()) return;
+    setChirp((c) => ({ name: file.name, text: source, nonce: (c?.nonce ?? 0) + 1 }));
   };
 
   const download = (data: BlobPart, name: string) => {
@@ -281,6 +333,8 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
 
   const pickList = async (file: File | undefined) => {
     if (!file) return;
+    if (file.name.toLowerCase().endsWith(".csv")) return pickChirp(file);
+    setChirp(null);
     setError("");
     setReady(null);
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -297,6 +351,7 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
   };
 
   const clearList = () => {
+    setChirp(null);
     setText("");
     setTable(emptyList());
     setHadComments(false);
@@ -371,6 +426,7 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
       parts = [];
       if (withFirmware && writeDsp)
         parts.push({ name: "the DSP firmware", addr: DSP_ADDR, data: await releaseFile("dsp_firmware.bin") });
+      if (withFirmware && writeLang && lang) parts.push({ name: "the language pack", addr: LANG_ADDR, data: lang });
       if (listGoes && ready) parts.push({ name: "the channel list", addr: CHANNELS_ADDR, data: ready.image });
       if (withFirmware && firmware) parts.push({ name: "the firmware", addr: FIRMWARE_ADDR, data: firmware.image });
     } catch (e) {
@@ -404,7 +460,8 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
       let got;
       let list: ChannelList;
       try {
-        got = await pullBest((a, n) => burner.readFlash(a, n), CHANNELS_ADDR, EDIT_ADDR, (d, t) => setProgress(d / t));
+        const read = (a: number, n: number) => burner.readFlash(a, n);
+        got = await pullBest(read, CHANNELS_ADDR, await editAddr(read), (d, t) => setProgress(d / t));
         list = readImage(got.image);
       } catch (e) {
         throw e instanceof ListError ? new BurnError(e.message) : e;
@@ -442,6 +499,7 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
     });
 
   const empty = Object.values(table).every((v) => v.length === 0) && !text;
+  const fmChannels = table.channels.some((c) => c.mode === "FM");
   const stats: string[] = [];
   if (view === "table" && !empty) {
     const modes: Record<string, number> = {};
@@ -572,7 +630,10 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
                   ["table", "table"],
                   ["text", "text (.h)"],
                 ]}
-                onChange={(v) => (v === "table" ? showTable() : setView("text"))}
+                onChange={(v) => {
+                if (v === "table") showTable();
+                else setView("text");
+              }}
               />
             </div>
             <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
@@ -595,7 +656,21 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
                 <label className={cn(BTN, "h-9")}>
                   <FolderOpen className="size-3.5" />
                   open a file
-                  <input type="file" accept=".h,.txt,.bin" className="sr-only" onChange={(e) => pickList(e.target.files?.[0])} />
+                  <input type="file" accept=".h,.txt,.bin,.csv" className="sr-only" onChange={(e) => pickList(e.target.files?.[0])} />
+                </label>
+                <label className={cn(BTN, "h-9")} title="add channels from a CSV file exported by CHIRP">
+                  <FileSpreadsheet className="size-3.5" />
+                  import chirp csv
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="sr-only"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = ""; // the same file again is a change too
+                      void pickChirp(f);
+                    }}
+                  />
                 </label>
                 <button type="button" onClick={() => loadExample("example.h")} className={cn(BTN, "h-9")}>
                   <FilePlus2 className="size-3.5" />
@@ -619,6 +694,16 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
                 >
                   <Download className="size-3.5" />
                   save .bin
+                </button>
+                <button
+                  type="button"
+                  disabled={view !== "table" || !fmChannels}
+                  onClick={() => download(writeChirp(table.channels), `${listName}-chirp.csv`)}
+                  className={cn(BTN, "h-9")}
+                  title="the FM and AM channels, for CHIRP. zones and other modes aren't in it"
+                >
+                  <Download className="size-3.5" />
+                  save chirp csv
                 </button>
               </ToolGroup>
               {(text || ready || error) && (
@@ -662,7 +747,7 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
               couldn&apos;t pull the list: {log[log.length - 1]}
             </p>
           )}
-          {empty && view === "table" && (
+          {empty && view === "table" && !chirp && (
             <div className="mb-4 rounded-md border border-dashed px-4 py-6 text-center text-muted-foreground">
               <HardDriveUpload className="mx-auto mb-2 size-5" />
               nothing here yet. pull your radio&apos;s list to edit what it has, or add channels below.
@@ -671,7 +756,7 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
           {view === "table" && hadComments && (
             <p className="mb-3 text-muted-foreground">comments in your file aren&apos;t kept here.</p>
           )}
-          {view === "table" && <C62ListEditor list={table} onChange={editTable} />}
+          {view === "table" && <C62ListEditor list={table} onChange={editTable} chirp={chirp} onChirpClose={() => setChirp(null)} />}
           {view === "text" && (
             <textarea
               value={text}
@@ -764,6 +849,19 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
                   also the DSP firmware (first time, or when a release says)
                 </Toggle>
               )}
+              {fwSource === "file" && (
+                <label className={BTN}>
+                  <FolderOpen className="size-3.5" />
+                  open lang.bin (other languages, optional)
+                  <input type="file" accept=".bin" className="sr-only" onChange={(e) => pickLang(e.target.files?.[0])} />
+                </label>
+              )}
+              {withFirmware && lang && (
+                <Toggle checked={writeLang} disabled={busy} onChange={setWriteLang} className="text-muted-foreground">
+                  also the other languages (lang.bin, {kb(lang.length)})
+                </Toggle>
+              )}
+              {langError && <p className="font-mono text-xs text-destructive">{langError}</p>}
               {fwLoading && <p className="text-muted-foreground">fetching the release...</p>}
               {fwError && <p className="font-mono text-xs text-destructive">{fwError}</p>}
               {firmware && <p className="text-foreground">{firmware.summary}</p>}

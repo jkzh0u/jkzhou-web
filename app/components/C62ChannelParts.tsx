@@ -27,7 +27,7 @@ export const MODE_COLOUR: Record<Mode, string> = {
 /** The modes as the tabs and menus list them */
 export const MODE_ORDER: Mode[] = ["FM", "DMR", "P25", "NXDN", "TETRA", "DSTAR", "YSF", "M17", "DPMR"];
 export const modeName = (m: Mode) => (m === "DSTAR" ? "D-STAR" : m === "DPMR" ? "dPMR" : m);
-export const DIGITAL_TX: Mode[] = ["DMR", "NXDN", "P25", "DSTAR", "YSF", "DPMR"];
+export const DIGITAL_TX: Mode[] = ["DMR", "NXDN", "P25", "DSTAR", "YSF", "M17", "DPMR"];
 
 export function ModeBadge({ mode }: { mode: Mode }) {
   return (

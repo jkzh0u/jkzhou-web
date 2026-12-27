@@ -55,7 +55,7 @@ export const COLUMNS: Record<Tab, Col[]> = {
   DPMR: [RX, TX, { key: "dpmrCc", label: "code", width: 78, title: "channel code" }, { key: "dpmrTo", label: "called ID", width: 92 }, ZONE],
   YSF: [RX, TX, ZONE],
   DSTAR: [RX, TX, { key: "rpt", label: "repeater", width: 96, title: "callsign and module, VE3YYZ B" }, ZONE],
-  M17: [RX, ZONE],
+  M17: [RX, TX, ZONE],
   TETRA: [RX, ZONE],
 };
 
@@ -63,7 +63,7 @@ export const COLUMNS: Record<Tab, Col[]> = {
 function applies(c: Channel, key: ColKey): boolean {
   switch (key) {
     case "tx":
-      return c.mode === "FM" ? !c.am : c.mode !== "M17" && c.mode !== "TETRA" && !(c.mode === "NXDN" && c.trunk);
+      return c.mode === "FM" ? !c.am : c.mode !== "TETRA" && !(c.mode === "NXDN" && c.trunk);
     case "rxTone":
       return !c.am;
     case "txTone":

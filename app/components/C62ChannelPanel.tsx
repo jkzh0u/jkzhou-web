@@ -160,7 +160,13 @@ export default function ChannelPanel({
         </>
       )}
 
-      {DIGITAL_TX.includes(c.mode) && (
+      {c.mode === "M17" && (
+        <Check checked={!c.dmrTx} onChange={(v) => set(withTransmit(c, !v))}>
+          transmit inhibit
+        </Check>
+      )}
+
+      {DIGITAL_TX.includes(c.mode) && c.mode !== "M17" && (
         <Check checked={c.dmrTx} onChange={(v) => set(withTransmit(c, v))}>
           transmit
         </Check>

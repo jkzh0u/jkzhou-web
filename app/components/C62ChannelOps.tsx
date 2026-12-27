@@ -72,6 +72,14 @@ export function insertAt(doc: Doc, at: number, cs: Channel[]): Rows & { added: n
   return { channels, ids, added };
 }
 
+/** Channels from a file: at the end, or in place of every FM one */
+export function importRows(doc: Doc, cs: Channel[], replaceFm: boolean): Rows & { added: number[] } {
+  if (!replaceFm) return insertAt(doc, doc.ids.length, cs);
+  const first = doc.list.channels.findIndex((c) => c.mode === "FM");
+  const { channels, ids } = removeIds(doc, new Set(doc.ids.filter((_, i) => doc.list.channels[i].mode === "FM")));
+  return insertAt({ ...doc, list: { ...doc.list, channels }, ids }, first < 0 ? ids.length : first, cs);
+}
+
 export function removeIds(doc: Doc, drop: Set<number>): Rows {
   const keep = (_: unknown, i: number) => !drop.has(doc.ids[i]);
   return { channels: doc.list.channels.filter(keep), ids: doc.ids.filter(keep) };

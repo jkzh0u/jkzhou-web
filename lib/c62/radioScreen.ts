@@ -232,7 +232,7 @@ function scroll(text: string, window: number, now: number, tickMs: number) {
 
 /* ---------- the status bar and the soft key footer (ui_main.c) ---------- */
 
-type Pill = 0 | 1 | 2 | 3 | 4 | 5; // idle, RX, call, scan, TX, no TX
+type Pill = 0 | 1 | 2 | 3 | 4 | 5 | 6; // idle, RX, call, scan, TX, no TX, busy
 type Decode = 0 | 1 | 2 | 3 | 4; // no sync, good, fair, poor, plain (FM)
 
 /** What the body tells the frame while it is drawn, forgotten after each screen */
@@ -261,8 +261,8 @@ const FOOT_BG: Color = [36, 36, 40];
 const FOOT_TEXT: Color = [180, 180, 186];
 const KEY_GREEN: Color = [61, 220, 95];
 const KEY_RED: Color = [255, 90, 82];
-const PILL_BG: Color[] = [[200, 200, 206], [61, 220, 95], [90, 200, 250], [245, 181, 36], [229, 72, 77], [110, 36, 40]];
-const PILL_TEXT = ["IDLE", "RX", "CALL", "SCAN", "TX", "NO TX"];
+const PILL_BG: Color[] = [[200, 200, 206], [61, 220, 95], [90, 200, 250], [245, 181, 36], [229, 72, 77], [110, 36, 40], [200, 30, 36]];
+const PILL_TEXT = ["IDLE", "RX", "CALL", "SCAN", "TX", "NO TX", "BUSY"];
 const DECODE_COLOR: Color[] = [[150, 150, 158], [61, 220, 95], [245, 181, 36], [255, 90, 82], [235, 235, 240]];
 const BAR_TEXT_Y = 12;
 
@@ -606,10 +606,17 @@ function power(st: Fields) {
   return mw % 1000 === 0 ? `${mw / 1000}W` : `${Math.floor(mw / 1000)}.${Math.floor((mw % 1000) / 100)}W`;
 }
 
+// airBand_watchAm() in the firmware: B is AM in the air band, else as A
+function watchAm(hz: number, aHz: number, aAm: boolean) {
+  const air = (f: number) => f >= 118000000 && f < 137000000;
+  return air(hz) || (aAm && !air(aHz));
+}
+
 function stepText(st: Fields) {
   const step = n(st.st);
   if (step % 1000 === 0) return `Step ${step / 1000}k`;
-  // freq_stepKhz() in the firmware: 6.25, 7.50, 3.125
+  // freq_stepKhz() in the firmware: 6.25, 7.50, 3.125, and 8.33 for 8333 Hz
+  if (step === 8333) return "Step 8.33k";
   const frac = step % 10 === 0 ? pad(Math.floor((step % 1000) / 10), 2) : pad(step % 1000, 3);
   return `Step ${Math.floor(step / 1000)}.${frac}k`;
 }
@@ -725,7 +732,7 @@ function drawFm(g: Gfx, d: ScreenData, f: Frame) {
       const y0 = top + side * half;
       g.print(PAD + 2, y0 + 9, "u6", "left", main ? YELLOW : info, isB ? "B" : "A");
       const t = !isB && tte ? `CTC ${st.tt}` : "";
-      g.print(PAD + 14, y0 + 9, "u6", "left", info, `${st.bw === "125" ? "N" : "W"} ${t} ${!isB && memory ? st.ch || "" : ""}`);
+      g.print(PAD + 14, y0 + 9, "u6", "left", info, `${(isB ? watchAm(dwf, rxHz, st.am === "1") : st.am === "1") ? "AM" : st.bw === "125" ? "N" : "W"} ${t} ${!isB && memory ? st.ch || "" : ""}`);
       if (main) {
         const w = g.width("u6", "MAIN") + 6;
         const bx = SCREEN_W - PAD - w - 2;
@@ -1372,7 +1379,7 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
     const c: Card = {
       // Joined mid-call, the called party not heard yet: not claimed to be a
       // group or a private call
-      label: st.alarm === "1" ? "ALARM CALL" : !st.dst || (!group && st.gk === "0") ? "CALL" : group ? "GROUP CALL" : "PRIVATE CALL",
+      label: st.emg === "1" ? "EMERGENCY" : st.alarm === "1" ? "ALARM CALL" : !st.dst || (!group && st.gk === "0") ? "CALL" : group ? "GROUP CALL" : "PRIVATE CALL",
       labelColor: col(!st.dst ? MUTED : group ? GROUP : HEARD),
       state: "Idle",
       stateColor: col(MUTED),
@@ -1557,6 +1564,21 @@ export function zoneNote(d: ScreenData, f: Frame) {
   }
 }
 
+/** _ui_frameZoneLocked(): memory mode in a zone, no way to the VFO */
+const zoneLocked = (d: ScreenData) => d.st.vm === "1" && !!d.st.zn && d.st.zn !== "-";
+
+/** _ui_frameBusy(): PTT refused by the busy lockout, a red band over the body */
+function busyBand(g: Gfx) {
+  const h = 63, top = TOP_H + 21;
+  g.rect(0, top, SCREEN_W, h, [200, 30, 36]);
+  g.rect(0, top, SCREEN_W, 2, WHITE);
+  g.rect(0, top + h - 2, SCREEN_W, 2, WHITE);
+  const text = "CHANNEL BUSY";
+  const big = (["u16", "u12", "u10", "u8"] as const).find((f) => g.width(f, text) <= SCREEN_W - 6) ?? "u8";
+  g.print(0, top + 31, big, "center", WHITE, text);
+  g.print(0, top + 50, "u8", "center", WHITE, "Release PTT");
+}
+
 /** _ui_frameRedLabel(): what red does on the main screen now */
 function redLabel(d: ScreenData, f: Frame) {
   const st = d.st, inf = d.inf;
@@ -1568,14 +1590,15 @@ function redLabel(d: ScreenData, f: Frame) {
   }
   if (f.pill === 2 && st.m !== "M" && st.m !== "T") return "Stop";
   // red's own short action (enum p2Key); radios before 0.6.1 send none
-  if (st.rd === undefined) return st.m === "T" ? "Search" : st.vm === "1" ? "VFO" : "Memory";
+  const place = zoneLocked(d) ? null : st.vm === "1" ? "VFO" : "Memory";
+  if (st.rd === undefined) return st.m === "T" ? "Search" : place;
   const own: Record<string, string | null> = {
     "0": "Replay", "1": "Monitor", "2": "Reverse", "3": st.m === "T" ? "Search" : "Scan",
-    "4": "D-Watch", "5": "Power", "6": "Lock", "7": "Scope", "8": null, "9": "Torch",
+    "4": "D-Watch", "5": "Power", "6": "Lock", "7": zoneLocked(d) ? null : "Scope", "8": null, "9": "Torch",
     "10": "Hold", "11": "A/B", "12": "Step", "13": "Zones", "14": "Keep f", "16": "Finder", "17": "Tone", "18": "Skip",
   };
   if (st.rd in own) return own[st.rd];
-  return st.vm === "1" ? "VFO" : "Memory";
+  return place;
 }
 
 /** _ui_drawMainVFO() and _ui_drawMainMEM(): the body, then the status bar and footer over it */
@@ -1623,7 +1646,9 @@ export function drawScreen(g: Gfx, d: ScreenData) {
       drawFm(g, d, f);
   }
   if (d.st.tx === "1") f.pill = 4;
+  else if (d.st.bsy === "1") f.pill = 6;
   else if (d.st.ntx === "1") f.pill = 5;
+  if (f.pill === 6) busyBand(g);
   statusBar(g, f, d.st.m === "F" && d.st.am === "1" ? "AM" : d.st.m === "N" && d.st.n96 === "1" ? "NXDN96" : MODE_NAMES[d.st.m] ?? "FM", Math.min(100, n(d.inf.bat)), d.now, n(d.set?.bat ?? "0") & 3);
   footer(g, f.keysSet ? f.green : "Menu", f.keysSet ? f.red : redLabel(d, f));
   if (f.mic >= 0) {

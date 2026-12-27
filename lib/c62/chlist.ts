@@ -84,6 +84,7 @@ const MACROS = [
   "P25_TG",
   "DSTAR_CHANNEL",
   "YSF_CHANNEL",
+  "M17_CHANNEL",
   "DPMR_CHANNEL",
   "KEY",
   "ZONE",
@@ -109,6 +110,11 @@ const KEYS_HEADER_SIZE = 16;
 const ZONE_VERSION = 1;
 const ZONE_HEADER_SIZE = 16;
 const MAX_ZONES = 64;
+/** scan lists (SL, SKIP): an extension after the zones (core/chlist.h) */
+const SCAN_VERSION = 1;
+const SCAN_HEADER_SIZE = 16;
+export const SCAN_LISTS = 15;
+export const SCAN_SKIP = 0x01;
 const KEY_EVERY = 0xffff;
 /** enum keyringProto and enum keyringAlg (core/keyring.h) */
 const KEY_PROTOS: Record<string, number> = { DMR: 0, NXDN: 1, P25: 2, TETRA: 3, DPMR: 4 };
@@ -126,6 +132,27 @@ const KEY_ALGS: Record<string, { code: number; proto: string | string[] }> = {
 export const MAX_IMAGE_SIZE = 0x10000;
 
 type Entry = { line: number; name: string; args: string[] };
+
+/** takes a channel's SL(n) and SKIP out of its words, as chlist.py */
+export function scanWords(line: number, args: string[]): { args: string[]; list: number; skip: boolean } {
+  let list = 0;
+  let skip = false;
+  const rest = args.filter((a) => {
+    const m = /^SL\((.+)\)$/.exec(a.trim());
+    if (m) {
+      if (list) throw new ListError(`line ${line}: SL() twice`);
+      list = Number(num(m[1], line));
+      if (!(list >= 1 && list <= SCAN_LISTS)) throw new ListError(`line ${line}: scan list ${list}: 1 to ${SCAN_LISTS}`);
+      return false;
+    }
+    if (a.trim() === "SKIP") {
+      skip = true;
+      return false;
+    }
+    return true;
+  });
+  return { args: rest, list, skip };
+}
 
 /** Remove C comments and preprocessor lines, keeping strings and lines */
 function stripComments(text: string): string {
@@ -382,6 +409,8 @@ type Parsed = {
   pkeys: { channel: number; proto: number; alg: number; keyId: number; keyLen: number; key: Uint8Array }[];
   /** ZONE entries: name and channel indexes, in the order first named */
   zones: { name: Uint8Array; channels: number[] }[];
+  /** SL and SKIP, by channel index */
+  scan: { channel: number; list: number; flags: number }[];
   /** Where each of the text's channels went, -1 for one left out: CH(n) */
   placed: number[];
   skippedNxdn: number;
@@ -404,6 +433,7 @@ const WANT: Record<string, number> = {
   P25_TG: 2,
   DSTAR_CHANNEL: 2,
   YSF_CHANNEL: 2,
+  M17_CHANNEL: 2,
   DPMR_CHANNEL: 2,
 };
 
@@ -446,6 +476,7 @@ function parse(text: string, nxdn: boolean): Parsed {
     tgf: new Map(),
     pkeys: [],
     zones: [],
+    scan: [],
     placed: [],
     skippedNxdn: 0,
     skippedP25: 0,
@@ -469,7 +500,10 @@ function parse(text: string, nxdn: boolean): Parsed {
   // to it
   let zones: Parsed["zones"] = [];
   const pushChannel = out.channels.push.bind(out.channels);
+  // the SL and SKIP of the entry being read
+  let scan = { list: 0, skip: false };
   out.channels.push = (...c: Parsed["channels"]) => {
+    if (scan.list || scan.skip) out.scan.push({ channel: out.channels.length, list: scan.list, flags: scan.skip ? SCAN_SKIP : 0 });
     for (let i = 0; i < c.length; i++) for (const z of zones) z.channels.push(out.channels.length + i);
     return pushChannel(...c);
   };
@@ -495,7 +529,13 @@ function parse(text: string, nxdn: boolean): Parsed {
       }
       continue;
     }
-    if (name.endsWith("_CHANNEL")) out.placed.push(out.channels.length);
+    scan = { list: 0, skip: false };
+    if (name.endsWith("_CHANNEL")) {
+      out.placed.push(out.channels.length);
+      const words = scanWords(line, all);
+      all = words.args;
+      scan = words;
+    }
     // DMR and NXDN channels: TX or RX_ONLY may follow
     let txWord: string | null = null;
     let args = all;
@@ -586,7 +626,7 @@ function parse(text: string, nxdn: boolean): Parsed {
     // the repeater its calls go through, and needs TX
     let dvTxHz = 0;
     let rpt = 0;
-    if (name === "DMR_CHANNEL" || name === "NXDN_CHANNEL" || name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") {
+    if (name === "DMR_CHANNEL" || name === "NXDN_CHANNEL" || name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL" || name === "M17_CHANNEL") {
       const rest: string[] = [];
       for (const a of all.slice(WANT[name])) {
         let w = a.trim();
@@ -639,14 +679,14 @@ function parse(text: string, nxdn: boolean): Parsed {
       all = [...all.slice(0, WANT[name]), ...rest];
       args = all;
     }
-    if ((name === "DMR_CHANNEL" || name === "NXDN_CHANNEL" || name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL") && all.length === WANT[name] + 1) {
+    if ((name === "DMR_CHANNEL" || name === "NXDN_CHANNEL" || name === "DSTAR_CHANNEL" || name === "YSF_CHANNEL" || name === "M17_CHANNEL") && all.length === WANT[name] + 1) {
       txWord = all[all.length - 1].trim();
       const words = name === "NXDN_CHANNEL" ? ["TX", "RX_ONLY", "CC", "TRUNK"] : ["TX", "RX_ONLY"];
       if (!words.includes(txWord))
         throw new ListError(`line ${line}: '${txWord}': ${words.slice(0, -1).join(", ")} or ${words[words.length - 1]}`);
       args = all.slice(0, -1);
     }
-    if (name.endsWith("_CHANNEL") && !nxdn && !["CPS_CHANNEL", "FM_CHANNEL", "DMR_CHANNEL"].includes(name)) out.placed[out.placed.length - 1] = -1;
+    if (name.endsWith("_CHANNEL") && !nxdn && !["CPS_CHANNEL", "FM_CHANNEL", "DMR_CHANNEL", "M17_CHANNEL"].includes(name)) out.placed[out.placed.length - 1] = -1;
     // Released firmware has no NXDN mode, and would read NXDN names as DMR ones
     if ((name === "NXDN_CHANNEL" || name === "NXDN_ID") && !nxdn) {
       if (args.length !== 2) throw new ListError(`line ${line}: ${name} takes 2 arguments`);
@@ -761,6 +801,9 @@ function parse(text: string, nxdn: boolean): Parsed {
       const mode = name === "DSTAR_CHANNEL" ? OPMODES.OPMODE_DSTAR : OPMODES.OPMODE_YSF;
       if (rpt && txWord !== "TX") throw new ListError(`line ${line}: RPT("...") needs TX`);
       out.channels.push({ rx: freq, tx: dvTxHz || freq, name: str(args[0], line), mode, bw: BW_12_5, flags: txWord === "TX" ? 0 : RX_ONLY, rxt: rpt % 256, txt: Math.floor(rpt / 2 ** 8) % 256, tflags: Math.floor(rpt / 2 ** 16) % 256, ext: Math.floor(rpt / 2 ** 24) });
+    } else if (name === "M17_CHANNEL") {
+      const freq = freqOf(args[1], line);
+      out.channels.push({ rx: freq, tx: dvTxHz || freq, name: str(args[0], line), mode: OPMODES.OPMODE_M17, bw: BW_25, flags: txWord === "RX_ONLY" ? RX_ONLY : 0, rxt: 0, txt: 0, tflags: 0, ext: 0 });
     } else if (name === "DPMR_CHANNEL") {
       const freq = freqOf(args[1], line);
       // The channel code + 1 in the receive tone byte, the ID called in the
@@ -1051,9 +1094,29 @@ function buildTgf(p: Parsed, force: boolean): Uint8Array {
   return out.done();
 }
 
-/** The zones extension; empty without any */
-function buildZones(p: Parsed): Uint8Array {
-  if (!p.zones.length) return new Uint8Array(0);
+/** the scan lists extension; empty without any */
+function buildScan(p: Parsed): Uint8Array {
+  if (!p.scan.length) return new Uint8Array(0);
+  const body = new Bytes();
+  for (const e of p.scan) {
+    body.u16(e.channel);
+    body.u8(e.list);
+    body.u8(e.flags);
+  }
+  const b = body.done();
+  const out = new Bytes();
+  out.bytes(new TextEncoder().encode("SCNL"));
+  out.u16(SCAN_VERSION);
+  out.u16(p.scan.length);
+  out.u32(SCAN_HEADER_SIZE + b.length);
+  out.u32(crc32(b));
+  out.bytes(b);
+  return out.done();
+}
+
+/** The zones extension; empty without any, unless forced (scan lists follow it) */
+function buildZones(p: Parsed, force = false): Uint8Array {
+  if (!p.zones.length && !force) return new Uint8Array(0);
   const recs = new Bytes();
   const idx = new Bytes();
   const names = new Bytes();
@@ -1185,7 +1248,8 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
   // The zones follow the keys, which follow the talkgroup filters, which
   // follow the DMR extension: with a later one, the earlier ones are there,
   // empty if need be
-  const zoneExt = buildZones(p);
+  const scanExt = buildScan(p);
+  const zoneExt = buildZones(p, scanExt.length > 0);
   const keysExt = buildKeys(p, zoneExt.length > 0);
   const ext = buildDmr(p, keysExt.length > 0);
   if (ext.length) {
@@ -1202,6 +1266,10 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
         if (zoneExt.length) {
           img.zeros((4 - (img.length % 4)) % 4);
           img.bytes(zoneExt);
+          if (scanExt.length) {
+            img.zeros((4 - (img.length % 4)) % 4);
+            img.bytes(scanExt);
+          }
         }
       }
     }

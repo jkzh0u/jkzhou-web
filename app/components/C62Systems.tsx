@@ -4,8 +4,8 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Check, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BTN, Segmented } from "./C62Ui";
-import { AREA, FIELD, LINK, Panel, PastePreview, cleanZone, mergeNames, parseNames, plainText, type PastedName } from "./C62ListFields";
-import { formatMhz, newChannel, zonesIn, type Channel, type ChannelList } from "@/lib/c62/chlistModel";
+import { AREA, FIELD, LINK, Panel, PastePreview, cleanZone, mergeNames, parseNames, type PastedName } from "./C62ListFields";
+import { formatMhz, newChannel, plainText, zonesIn, type Channel, type ChannelList } from "@/lib/c62/chlistModel";
 
 /* Trunked systems. The firmware has no record of one: its control channels
    are channels, and the radio follows the calls from there. */
