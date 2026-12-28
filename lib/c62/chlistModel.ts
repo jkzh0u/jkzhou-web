@@ -122,11 +122,13 @@ export type DmrName = { id: number; name: string };
 export type NxdnName = DmrName & { tf?: string };
 /** A privacy key (KEY): DMR Basic Privacy (key ID 0, key 1 to 255) or the
  *  NXDN scrambler (key 1 to 32767), as dPMR's (key ID 0); Hytera Basic Privacy (alg HBP, key ID 0,
- *  10, 32 or 64 hex digits in key); channel "" for every channel, a name, or
+ *  10, 32 or 64 hex digits in key); TEA1_SHORT: TEA1's own already-reduced
+ *  32-bit key register (its weakened effective keyspace), key 8 hex digits,
+ *  written as short:XXXXXXXX; channel "" for every channel, a name, or
  *  a name ending in * for every channel whose name starts so */
 export type PrivacyKey = {
   mode: "DMR" | "NXDN" | "P25" | "TETRA" | "DPMR";
-  alg?: "TEA1" | "TEA2" | "TEA3" | "AES256" | "HBP";
+  alg?: "TEA1" | "TEA2" | "TEA3" | "TEA1_SHORT" | "AES256" | "HBP";
   keyId: number;
   key: number | string;
   channel: string;
@@ -623,8 +625,18 @@ export function writeList(list: ChannelList): string {
     list.keys.flatMap((k, i) => {
       const to = targets[i];
       if (to === null) return [];
-      const scheme = k.alg === "AES256" || k.alg === "HBP" ? k.alg : k.mode === "DMR" ? "BP" : k.mode === "NXDN" || k.mode === "DPMR" ? "SCRAMBLER" : (k.alg ?? "TEA1");
-      return [`KEY(${k.mode}, ${scheme}, ${k.keyId}, ${k.key}${to ? `, ${to}` : ""})`];
+      const scheme =
+        k.alg === "AES256" || k.alg === "HBP"
+          ? k.alg
+          : k.alg === "TEA1_SHORT"
+            ? "TEA1"
+            : k.mode === "DMR"
+              ? "BP"
+              : k.mode === "NXDN" || k.mode === "DPMR"
+                ? "SCRAMBLER"
+                : (k.alg ?? "TEA1");
+      const keyText = k.alg === "TEA1_SHORT" ? `short:${k.key}` : k.key;
+      return [`KEY(${k.mode}, ${scheme}, ${k.keyId}, ${keyText}${to ? `, ${to}` : ""})`];
     }),
   );
   return out.join("\n") + "\n";
@@ -883,7 +895,7 @@ export function readImage(data: Uint8Array): ChannelList {
   const keysVer = keysAt + 16 <= data.length ? u16(keysAt + 4) : 0;
   const keysRec = keysVer === 2 ? 40 : keysVer === 1 ? 12 : 0;
   const keysSize = keysRec ? whole(keysAt, "KEYS", 16, 8, 12) : 0;
-  const TEA = { 4: "TEA1", 5: "TEA2", 6: "TEA3" } as const;
+  const TEA = { 4: "TEA1", 5: "TEA2", 6: "TEA3", 9: "TEA1_SHORT" } as const;
   for (let i = 0; keysSize && i < u16(keysAt + 6); i++) {
     const r = keysAt + 16 + keysRec * i;
     const ch = u16(r);
@@ -894,10 +906,11 @@ export function readImage(data: Uint8Array): ChannelList {
     if (ch !== 0xffff && !list.channels[ch]) continue;
     const channel = "";
     const ref = ch === 0xffff ? undefined : list.channels[ch].uid;
-    if (proto > 4 || ![1, 2, 4, 5, 6, 7, 8].includes(alg)) throw new ListError(`the list has a privacy key this page doesn't know (${proto}, ${alg}): made by a newer firmware?`);
+    if (proto > 4 || ![1, 2, 4, 5, 6, 7, 8, 9].includes(alg)) throw new ListError(`the list has a privacy key this page doesn't know (${proto}, ${alg}): made by a newer firmware?`);
     if (mode === "TETRA") {
-      const hex = Array.from({ length: 10 }, (_, j) => u8(r + 6 + j).toString(16).padStart(2, "0")).join("");
-      list.keys.push({ mode, alg: TEA[alg as 4 | 5 | 6], keyId: u8(r + 4), key: hex, channel, ref });
+      const keyBytes = alg === 9 ? 4 : 10;
+      const hex = Array.from({ length: keyBytes }, (_, j) => u8(r + 6 + j).toString(16).padStart(2, "0")).join("");
+      list.keys.push({ mode, alg: TEA[alg as 4 | 5 | 6 | 9], keyId: u8(r + 4), key: hex, channel, ref });
     } else if (alg === 8 && keysRec === 40) {
       const hex = Array.from({ length: u8(r + 5) }, (_, j) => u8(r + 6 + j).toString(16).padStart(2, "0")).join("");
       list.keys.push({ mode: "DMR", alg: "HBP", keyId: u8(r + 4), key: hex, channel, ref });

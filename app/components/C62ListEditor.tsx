@@ -94,6 +94,8 @@ export function listIssues(list: ChannelList): Issue[] {
     } else if (k.alg === "HBP") {
       if (!/^([0-9a-fA-F]{10}|[0-9a-fA-F]{32}|[0-9a-fA-F]{64})$/.test(String(k.key)))
         p.push({ text: `${what}: a Hytera Basic Privacy key is 10, 32 or 64 hex digits`, section: "keys", index: i });
+    } else if (k.mode === "TETRA" && k.alg === "TEA1_SHORT") {
+      if (!/^[0-9a-fA-F]{8}$/.test(String(k.key))) p.push({ text: `${what}: a TEA1 short key is 8 hex digits`, section: "keys", index: i });
     } else if (k.mode === "TETRA") {
       if (!/^[0-9a-fA-F]{20}$/.test(String(k.key))) p.push({ text: `${what}: a TETRA TEA key is 20 hex digits`, section: "keys", index: i });
     } else {
@@ -308,6 +310,7 @@ function KeyCells({ row: k, set }: CellsProps<PrivacyKey, undefined>) {
         ) : k.mode === "TETRA" ? (
           <select aria-label="algorithm" value={k.alg ?? "TEA1"} onChange={(e) => set({ alg: e.target.value as PrivacyKey["alg"] })} className={PICK}>
             <option value="TEA1">TEA1</option>
+            <option value="TEA1_SHORT">TEA1 short key</option>
             <option value="TEA2">TEA2</option>
             <option value="TEA3">TEA3</option>
           </select>
@@ -323,7 +326,7 @@ function KeyCells({ row: k, set }: CellsProps<PrivacyKey, undefined>) {
             value={String(k.key)}
             aria-label="key"
             onChange={(e) => set({ key: e.target.value.trim() })}
-            placeholder={k.alg === "AES256" ? "64 hex digits" : k.alg === "HBP" ? "10, 32 or 64 hex digits" : "00112233445566778899"}
+            placeholder={k.alg === "AES256" ? "64 hex digits" : k.alg === "HBP" ? "10, 32 or 64 hex digits" : k.alg === "TEA1_SHORT" ? "8 hex digits" : "00112233445566778899"}
             className={cn(FIELD, "font-mono")}
             spellCheck={false}
           />
@@ -759,6 +762,10 @@ export default function C62ListEditor({
                     <li>NXDN scrambler: 1 to 32767, for the key ID the calls send.</li>
                     <li>dPMR scrambler: 1 to 32767, no key ID; not yet checked on a real call.</li>
                     <li>TETRA TEA: 20 hex digits (80 bits).</li>
+                    <li>
+                      TEA1 short key: 8 hex digits, already-reduced to TEA1&apos;s own 32-bit key register (e.g. recovered with a tool like
+                      TEAtime). Unlike the 80-bit key, it only decrypts the cell it was recovered from.
+                    </li>
                     <li>
                       DMR and P25 AES-256: 64 hex digits. they encrypt your own transmissions for a radio holding the same key and key ID; the radio
                       does not decode AES it receives.

@@ -128,6 +128,11 @@ const KEY_ALGS: Record<string, { code: number; proto: string | string[] }> = {
   AES256: { code: 7, proto: ["DMR", "P25"] },
   HBP: { code: 8, proto: "DMR" },
 };
+/** KEYRING_ALG_TEA1_SHORT (core/keyring.h): TEA1's own already-reduced
+ *  32-bit key register (e.g. recovered off-air with a tool such as
+ *  sq5bpf's TEAtime), KEY(TETRA, TEA1, 0, short:XXXXXXXX). TEA2/3 are
+ *  different ciphers and do not share this weakness. */
+const KEY_ALG_TEA1_SHORT = 9;
 /** Largest image the C62's channel partition holds */
 export const MAX_IMAGE_SIZE = 0x10000;
 
@@ -888,7 +893,8 @@ function privacyKeys(
     const alg = args[1].trim();
     if (!(proto in KEY_PROTOS)) throw new ListError(`line ${line}: KEY protocol '${proto}': DMR, NXDN or TETRA`);
     if (!(alg in KEY_ALGS)) throw new ListError(`line ${line}: KEY algorithm '${alg}': SCRAMBLER, BP, HBP, AES256 or TEA1/TEA2/TEA3`);
-    const { code, proto: algProto } = KEY_ALGS[alg];
+    const { code: algCode, proto: algProto } = KEY_ALGS[alg];
+    let code = algCode;
     const allowed = Array.isArray(algProto) ? algProto : [algProto];
     if (!allowed.includes(proto))
       throw new ListError(`line ${line}: ${alg} is ${allowed.join(" or ")}'s, not ${proto}'s`);
@@ -928,10 +934,23 @@ function privacyKeys(
     } else {
       if (!(keyId >= 0 && keyId <= 255)) throw new ListError(`line ${line}: key ID ${args[2]}: 0 to 255`);
       const h = args[3].trim();
-      if (!/^[0-9a-fA-F]{20}$/.test(h))
-        throw new ListError(`line ${line}: TETRA TEA key ${args[3]}: exactly 20 hex digits (80 bits)`);
-      for (let j = 0; j < 10; j++) key[j] = parseInt(h.slice(j * 2, j * 2 + 2), 16);
-      keyLen = 10;
+      if (h.slice(0, 6) === "short:") {
+        if (alg !== "TEA1")
+          throw new ListError(
+            `line ${line}: short: is a TEA1 short key (its own weakened 32-bit keyspace, recovered with a tool like TEAtime); ${alg} has no such key`,
+          );
+        const reg = h.slice(6);
+        if (!/^[0-9a-fA-F]{8}$/.test(reg))
+          throw new ListError(`line ${line}: TEA1 short key ${args[3]}: short: then exactly 8 hex digits (32 bits)`);
+        for (let j = 0; j < 4; j++) key[j] = parseInt(reg.slice(j * 2, j * 2 + 2), 16);
+        keyLen = 4;
+        code = KEY_ALG_TEA1_SHORT;
+      } else {
+        if (!/^[0-9a-fA-F]{20}$/.test(h))
+          throw new ListError(`line ${line}: TETRA TEA key ${args[3]}: exactly 20 hex digits (80 bits)`);
+        for (let j = 0; j < 10; j++) key[j] = parseInt(h.slice(j * 2, j * 2 + 2), 16);
+        keyLen = 10;
+      }
     }
     // Released firmware has no NXDN mode: its keys go with its channels
     if ((proto === "NXDN" || proto === "DPMR" || proto === "P25") && !nxdn) continue;
