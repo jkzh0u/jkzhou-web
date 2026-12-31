@@ -1336,15 +1336,17 @@ const TETRA_COUNTRY_ABBR: Record<string, string> = {
   "Colombia": "COLO",
   "Australia": "AUST",
 };
-/** The network: its country (short when long) and network code, else the two codes (_ui_tetraNetText() in the firmware) */
-function tetraNetText(mcc: number, mnc: number, hide = 0): string {
+/** The network: its name if the list names it, else its country (short when long) and network code, else the two codes (_ui_tetraNetText() in the firmware) */
+function tetraNetText(mcc: number, mnc: number, hide = 0, network?: string): string {
+  if (network) return network;
   if (hide & 8) return String(mnc);
   const c = tetraCountryShort(mcc);
   return c ? `${c} ${mnc}` : `${mcc}-${mnc}`;
 }
 
-/** The cell line text (tetraHunt_cellText() in the firmware): country, network, location area, each left out by its hide bit (1 country, 2 network, 4 LA); bit 8: the network as its code alone, no country; all hidden shows the LA */
-function tetraCellText(mcc: number, mnc: number, la: number | string, hide: number): string {
+/** The cell line text (tetraHunt_cellText() in the firmware, or the list's network name ahead of it, as _ui_tetraLaText() prefers it): country, network, location area, each left out by its hide bit (1 country, 2 network, 4 LA); bit 8: the network as its code alone, no country; all hidden shows the LA */
+function tetraCellText(mcc: number, mnc: number, la: number | string, hide: number, network?: string): string {
+  if (network && !(hide & 2)) return hide & 4 ? network : `${network} LA ${la}`;
   const h = (hide & 7) === 7 ? 3 : hide & 7;
   const country = tetraCountryShort(mcc);
   const mncOnly = (hide & 8) !== 0 && !(h & 2);
@@ -1367,7 +1369,7 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
   const col = (c: Color) => (alarm ? WHITE : c);
   const sync = st.sync === "1";
   const callShown = sync && st.call === "1";
-  const where = inf.dl ? inf.dln || tetraCellText(n(st.mcc), n(st.mnc), inf.la ?? "", n(st.tch)) : tetraNetText(n(st.mcc), n(st.mnc), n(st.tch));
+  const where = inf.dl ? inf.dln || tetraCellText(n(st.mcc), n(st.mnc), inf.la ?? "", n(st.tch), st.netn) : tetraNetText(n(st.mcc), n(st.mnc), n(st.tch), st.netn);
 
   if (callShown) {
     // Read from the left: the kind of call and how long it talks, the group
@@ -1431,7 +1433,7 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
     }
   } else {
     if (!inf.dl) {
-      tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, `${tetraNetText(n(st.mcc), n(st.mnc), n(st.tch))} CC ${inf.cc ?? 0}`, WHITE);
+      tetraBigLine(g, BIG_Y + bodyOff(), "u16", "", MUTED, `${tetraNetText(n(st.mcc), n(st.mnc), n(st.tch), st.netn)} CC ${inf.cc ?? 0}`, WHITE);
     } else {
       const moved = inf.mv !== undefined && n(inf.mv) + d.infAge < 5000;
       let text: string;
@@ -1470,7 +1472,7 @@ function drawTetra(g: Gfx, d: ScreenData, alarm: boolean, f: Frame) {
     if (sync && inf.dl !== undefined) {
       const load = ["", "low", "med", "high"][n(st.load ?? inf.load)] ?? "";
       const nb = n(st.nb ?? inf.nb);
-      const seg = [...(showFreq ? [] : [tetraNetText(n(st.mcc), n(st.mnc), n(st.tch))]), `CC ${inf.cc ?? 0}`, ...(load ? [load] : []), ...(nb ? [`${nb} nb`] : [])];
+      const seg = [...(showFreq ? [] : [tetraNetText(n(st.mcc), n(st.mnc), n(st.tch), st.netn)]), `CC ${inf.cc ?? 0}`, ...(load ? [load] : []), ...(nb ? [`${nb} nb`] : [])];
       for (const s of seg) {
         const t = left ? `${left}  ${s}` : s;
         if (g.width("u6", t) > room) break;

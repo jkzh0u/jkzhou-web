@@ -117,6 +117,8 @@ export type Filter = { id: string; name: string };
 export type Talkgroup = { ssi: number; name: string; flags: Flags };
 export type Range = { first: number; last: number; format: string; base: number; flags: Flags };
 export type Area = { la: number; name: string };
+/** A TETRA network's name (TETRA_MNC), by its MCC and MNC */
+export type Network = { mcc: number; mnc: number; name: string };
 export type DmrName = { id: number; name: string };
 /** An NXDN talkgroup or unit (NXDN_ID); tf: its filters as written, kept */
 export type NxdnName = DmrName & { tf?: string };
@@ -145,6 +147,7 @@ export type ChannelList = {
   talkgroups: Talkgroup[];
   ranges: Range[];
   areas: Area[];
+  networks: Network[];
   dmrNames: DmrName[];
   /** NXDN talkgroup and unit names (NXDN_ID) */
   nxdnNames: NxdnName[];
@@ -162,6 +165,7 @@ export const emptyList = (): ChannelList => ({
   talkgroups: [],
   ranges: [],
   areas: [],
+  networks: [],
   dmrNames: [],
   nxdnNames: [],
   p25Talkgroups: [],
@@ -425,6 +429,8 @@ export function readList(text: string): ChannelList {
       });
     } else if (name === "TETRA_LA") {
       list.areas.push({ la: n(args[0], line) & 0xffff, name: s(1) });
+    } else if (name === "TETRA_MNC") {
+      list.networks.push({ mcc: n(args[0], line) & 0xffff, mnc: n(args[1], line) & 0xffff, name: s(2) });
     } else if (name === "DMR_ID") {
       list.dmrNames.push({ id: n(args[0], line), name: s(1) });
     } else if (name === "NXDN_ID") {
@@ -620,6 +626,7 @@ export function writeList(list: ChannelList): string {
     ),
   );
   section("TETRA location areas", list.areas.map((a) => `TETRA_LA(${a.la}, ${quote(a.name)})`));
+  section("TETRA networks", list.networks.map((m) => `TETRA_MNC(${m.mcc}, ${m.mnc}, ${quote(m.name)})`));
   section(
     "Privacy keys: DMR Basic Privacy (BP, Hytera HBP), the NXDN and dPMR scramblers and TETRA TEA; a channel name or CH(n), the nth channel, or none for every channel",
     list.keys.flatMap((k, i) => {
@@ -712,7 +719,7 @@ export function imageExtent(data: Uint8Array): number {
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let end = v.getUint32(8, true);
   if (end > data.length) return end;
-  for (const magic of ["DMRC", "TGFM", "KEYS", "ZONE", "SCNL"]) {
+  for (const magic of ["DMRC", "TGFM", "KEYS", "ZONE", "SCNL", "MNCN"]) {
     const at = align4(end);
     if (at + 16 > 0x10000) return end;
     if (at + 16 > data.length) return at + 16;
@@ -962,6 +969,27 @@ function readScan(list: ChannelList, data: Uint8Array, at: number, whole: (at: n
     const c = list.channels[e.ch];
     if (e.scanList) c.scanList = e.scanList;
     if (e.flags & SCAN_SKIP) c.skip = true;
+  }
+  readMnc(list, data, align4(at + size), whole);
+}
+
+/** the TETRA network names after the scan lists, taken as the firmware
+ *  takes them: all or none */
+function readMnc(list: ChannelList, data: Uint8Array, at: number, whole: (at: number, magic: string, headerSize: number, sizeAt: number, crcAt: number) => number) {
+  const size = whole(at, "MNCN", 16, 8, 12);
+  if (!size) return;
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const n = v.getUint16(at + 6, true);
+  if (v.getUint16(at + 4, true) !== 1) return;
+  const namesAt = at + 16 + 8 * n;
+  const cstr = (base: number, ref: number) => {
+    let end = base + ref;
+    while (end < data.length && data[end] !== 0) end++;
+    return ascii(data.subarray(base + ref, end));
+  };
+  for (let i = 0; i < n; i++) {
+    const r = at + 16 + 8 * i;
+    list.networks.push({ mcc: v.getUint16(r, true), mnc: v.getUint16(r + 2, true), name: cstr(namesAt, v.getUint32(r + 4, true)) });
   }
 }
 

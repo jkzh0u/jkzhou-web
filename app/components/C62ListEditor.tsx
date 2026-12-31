@@ -33,6 +33,7 @@ import {
   type DmrName,
   type Filter,
   type Flags,
+  type Network,
   type P25Talkgroup,
   type PrivacyKey,
   type Range,
@@ -452,6 +453,22 @@ function AreaCells({ row, set }: CellsProps<Area, undefined>) {
   );
 }
 
+function NetworkCells({ row, set }: CellsProps<Network, undefined>) {
+  return (
+    <>
+      <Cell>
+        <ParsedInput label="MCC" value={row.mcc} format={String} parse={parse16} onChange={(mcc) => set({ mcc })} />
+      </Cell>
+      <Cell>
+        <ParsedInput label="MNC" value={row.mnc} format={String} parse={parse16} onChange={(mnc) => set({ mnc })} />
+      </Cell>
+      <Cell>
+        <NameInput value={row.name} onChange={(name) => set({ name })} />
+      </Cell>
+    </>
+  );
+}
+
 const ID_NAME = [{ label: "ID", className: "w-32" }, { label: "name" }];
 
 /** Filters written with a name, "TF(OPS) | TF(RAIL)", after one is renamed ("" removes it) */
@@ -567,6 +584,7 @@ export default function C62ListEditor({
     { id: "radios", label: "radios (ISSI)", count: list.talkgroups.filter((t) => t.flags.issi).length },
     { id: "ranges", label: "ranges", count: list.ranges.length },
     { id: "areas", label: "location areas", count: list.areas.length },
+    { id: "networks", label: "networks", count: list.networks.length },
   ];
   const problems: Item = { id: "problems", label: "problems", count: issues.length };
   const hasTetra = list.channels.some((c) => c.mode === "TETRA") || tetra.some((t) => t.count > 0);
@@ -874,6 +892,21 @@ export default function C62ListEditor({
             addLabel="add"
             searchText={(a) => `${a.la} ${a.name}`}
             empty="no location areas yet."
+            jump={jump}
+          />
+        )}
+        {tab === "networks" && (
+          <EditTable
+            title="TETRA networks"
+            help="shown instead of the MCC and MNC, before a cell is named or once it's known."
+            rows={list.networks}
+            onRows={(rows) => set("networks", rows)}
+            columns={[{ label: "MCC", className: "w-28" }, { label: "MNC", className: "w-28" }, { label: "name" }]}
+            Cells={NetworkCells}
+            make={() => ({ mcc: 0, mnc: 0, name: "" })}
+            addLabel="add"
+            searchText={(m) => `${m.mcc} ${m.mnc} ${m.name}`}
+            empty="no networks yet."
             jump={jump}
           />
         )}

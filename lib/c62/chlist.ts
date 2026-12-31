@@ -75,6 +75,7 @@ const MACROS = [
   "TETRA_FILTER",
   "TETRA_ID",
   "TETRA_LA",
+  "TETRA_MNC",
   "TETRA_ID_RANGE",
   "DMR_ID",
   "DMR_CHANNEL",
@@ -115,6 +116,10 @@ const SCAN_VERSION = 1;
 const SCAN_HEADER_SIZE = 16;
 export const SCAN_LISTS = 15;
 export const SCAN_SKIP = 0x01;
+/** TETRA network names (TETRA_MNC): an extension after the scan lists
+ *  (core/chlist.h) */
+const MNC_VERSION = 1;
+const MNC_HEADER_SIZE = 16;
 const KEY_EVERY = 0xffff;
 /** enum keyringProto and enum keyringAlg (core/keyring.h) */
 const KEY_PROTOS: Record<string, number> = { DMR: 0, NXDN: 1, P25: 2, TETRA: 3, DPMR: 4 };
@@ -404,6 +409,8 @@ type Parsed = {
   filterNames: Uint8Array[];
   ids: { ident: number; name: Uint8Array; mask: number; prio: number }[];
   las: { la: number; name: Uint8Array }[];
+  /** TETRA_MNC entries: a network's name, by its MCC and MNC */
+  mncs: { mcc: number; mnc: number; name: Uint8Array }[];
   ranges: { first: number; last: number; fmt: Uint8Array; base: number; mask: number; prio: number }[];
   dmr: Map<number, Uint8Array>;
   keys: { channel: number; keyId: number; key: Uint8Array }[];
@@ -429,6 +436,7 @@ const WANT: Record<string, number> = {
   TETRA_FILTER: 2,
   TETRA_ID: 3,
   TETRA_LA: 2,
+  TETRA_MNC: 3,
   TETRA_ID_RANGE: 5,
   DMR_ID: 2,
   DMR_CHANNEL: 3,
@@ -475,6 +483,7 @@ function parse(text: string, nxdn: boolean): Parsed {
     filterNames: [],
     ids: [],
     las: [],
+    mncs: [],
     ranges: [],
     dmr: new Map(),
     keys: [],
@@ -748,6 +757,12 @@ function parse(text: string, nxdn: boolean): Parsed {
       });
     } else if (name === "TETRA_LA") {
       out.las.push({ la: Number(num(args[0], line) & BigInt(0xffff)), name: str(args[1], line) });
+    } else if (name === "TETRA_MNC") {
+      out.mncs.push({
+        mcc: Number(num(args[0], line) & BigInt(0xffff)),
+        mnc: Number(num(args[1], line) & BigInt(0xffff)),
+        name: str(args[2], line),
+      });
     } else if (name === "TETRA_ID_RANGE") {
       const fmt = str(args[2], line);
       const conv = [...decoder.decode(fmt).matchAll(/%(%|[0-]*\d{0,2}u|.?)/g)].map((m) => m[1]);
@@ -1113,9 +1128,10 @@ function buildTgf(p: Parsed, force: boolean): Uint8Array {
   return out.done();
 }
 
-/** the scan lists extension; empty without any */
-function buildScan(p: Parsed): Uint8Array {
-  if (!p.scan.length) return new Uint8Array(0);
+/** the scan lists extension; empty without any, unless forced (network
+ *  names follow it) */
+function buildScan(p: Parsed, force = false): Uint8Array {
+  if (!p.scan.length && !force) return new Uint8Array(0);
   const body = new Bytes();
   for (const e of p.scan) {
     body.u16(e.channel);
@@ -1130,6 +1146,39 @@ function buildScan(p: Parsed): Uint8Array {
   out.u32(SCAN_HEADER_SIZE + b.length);
   out.u32(crc32(b));
   out.bytes(b);
+  return out.done();
+}
+
+/** The TETRA network names extension (TETRA_MNC); empty without any */
+function buildMnc(p: Parsed): Uint8Array {
+  if (!p.mncs.length) return new Uint8Array(0);
+  const names = new Bytes();
+  const offsets = new Map<string, number>();
+  const body = new Bytes();
+  for (const e of p.mncs) {
+    const key = new TextDecoder().decode(e.name);
+    let off = offsets.get(key);
+    if (off === undefined) {
+      off = names.length;
+      offsets.set(key, off);
+      names.bytes(e.name);
+      names.u8(0);
+    }
+    body.u16(e.mcc);
+    body.u16(e.mnc);
+    body.u32(off);
+  }
+  const rest = new Bytes();
+  rest.bytes(body.done());
+  rest.bytes(names.done());
+  const r = rest.done();
+  const out = new Bytes();
+  out.bytes(new TextEncoder().encode("MNCN"));
+  out.u16(MNC_VERSION);
+  out.u16(p.mncs.length);
+  out.u32(MNC_HEADER_SIZE + r.length);
+  out.u32(crc32(r));
+  out.bytes(r);
   return out.done();
 }
 
@@ -1264,10 +1313,12 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
   img.u16(0);
   img.u32(strAt);
   img.bytes(rest);
-  // The zones follow the keys, which follow the talkgroup filters, which
-  // follow the DMR extension: with a later one, the earlier ones are there,
-  // empty if need be
-  const scanExt = buildScan(p);
+  // The network names follow the scan lists, which follow the zones, which
+  // follow the keys, which follow the talkgroup filters, which follow the
+  // DMR extension: with a later one, the earlier ones are there, empty if
+  // need be
+  const mncExt = buildMnc(p);
+  const scanExt = buildScan(p, mncExt.length > 0);
   const zoneExt = buildZones(p, scanExt.length > 0);
   const keysExt = buildKeys(p, zoneExt.length > 0);
   const ext = buildDmr(p, keysExt.length > 0);
@@ -1288,6 +1339,10 @@ export function buildChannelList(text: string, nxdn = false): BuildResult {
           if (scanExt.length) {
             img.zeros((4 - (img.length % 4)) % 4);
             img.bytes(scanExt);
+            if (mncExt.length) {
+              img.zeros((4 - (img.length % 4)) % 4);
+              img.bytes(mncExt);
+            }
           }
         }
       }
