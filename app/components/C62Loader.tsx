@@ -676,10 +676,6 @@ export default function C62Loader({ part, dock }: { part: LoaderPart; dock?: HTM
                   <FilePlus2 className="size-3.5" />
                   example
                 </button>
-                <button type="button" onClick={() => loadExample("ttc_tetra.h")} className={cn(BTN, "h-9")}>
-                  <FilePlus2 className="size-3.5" />
-                  TTC
-                </button>
               </ToolGroup>
               <ToolGroup label="keep a copy">
                 <button type="button" disabled={!text} onClick={() => download(text, `${listName}.h`)} className={cn(BTN, "h-9")}>

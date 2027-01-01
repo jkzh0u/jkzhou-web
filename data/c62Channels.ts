@@ -18,10 +18,6 @@ export const channelsSections: FlashSection[] = [
         blocks: [
           { type: "p", text: "from the workspace folder (the one that holds `Super62`):" },
           { type: "code", code: "cp Super62/scripts/c62/channels/example.h my_channels.h" },
-          {
-            type: "p",
-            text: "`ttc_tetra.h` is a full real list for Toronto, if you'd like a bigger example.",
-          },
         ],
       },
       {

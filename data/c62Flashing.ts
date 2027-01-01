@@ -49,7 +49,7 @@ export const flashing: FlashStep[] = [
         type: "list",
         items: [
           "a USB programming cable with a 2-pin Kenwood plug.",
-          `the firmware files. download them from the [releases](${FIRMWARE}): \`super62.bin\`, \`dsp_firmware.bin\`, and a ready-made channel list for the TTC or the example. or build them yourself with docker (see the [project page](/projects/c62)); they end up in \`Super62/build_c62/zephyr/\`.`,
+          `the firmware files. download them from the [releases](${FIRMWARE}): \`super62.bin\`, \`dsp_firmware.bin\`, and the example channel list. or build them yourself with docker (see the [project page](/projects/c62)); they end up in \`Super62/build_c62/zephyr/\`.`,
           "your channel list, `channels.bin`. the firmware has no channels in it, so this is part of the install, not an extra: see [channel lists](/projects/c62/channels) for how to make one.",
           "cskburn, the flashing tool for the radio's chip. step 1 installs it.",
           "about 5 MB of space for the backup, and somewhere to keep a copy of it other than your computer.",
@@ -122,13 +122,13 @@ python3 Super62/scripts/chlist.py --show channels.bin`,
       },
       {
         type: "p",
-        text: "or let the firmware build do it: the `-DC62_CHANNELS` option writes `channels.bin` next to the firmware. this is how I build the TTC one.",
+        text: "or let the firmware build do it: the `-DC62_CHANNELS` option writes `channels.bin` next to the firmware.",
       },
       {
         type: "code",
         code: `docker run --rm -it --user "$(id -u):$(id -g)" \\
     -v "$PWD":/work openrtx-c62 \\
-    c62-build -DC62_CHANNELS=scripts/c62/channels/ttc_tetra.h`,
+    c62-build -DC62_CHANNELS=scripts/c62/channels/example.h`,
       },
       { type: "heading", text: "build options" },
       {
