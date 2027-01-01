@@ -30,6 +30,7 @@ import {
   noFlags,
   type Area,
   type ChannelList,
+  type Channel,
   type DmrName,
   type Filter,
   type Flags,
@@ -105,14 +106,18 @@ export function listIssues(list: ChannelList): Issue[] {
         p.push({ text: `${what}: ${k.mode === "DMR" ? "a Basic Privacy key is 1 to 255" : "a scrambler key is 1 to 32767"}`, section: "keys", index: i });
       if (k.mode === "NXDN" && !(k.keyId >= 0 && k.keyId <= 255)) p.push({ text: `${what}: the key ID is 0 to 255`, section: "keys", index: i });
     }
-    if (k.channel) {
+    // A key bound to one channel (ref) has an empty name: it's that channel's,
+    // not every channel's
+    const bound = k.ref === undefined ? undefined : list.channels.find((c) => c.uid === k.ref);
+    const forWhom = k.ref !== undefined ? (bound?.name ?? "a channel") : k.channel || "every channel";
+    if (k.ref === undefined && k.channel) {
       const prefix = k.channel.endsWith("*");
       const stem = prefix ? k.channel.slice(0, -1) : k.channel;
       if (!list.channels.some((c) => c.mode === k.mode && (prefix ? c.name.startsWith(stem) : c.name === stem)))
         p.push({ text: `${what}: no ${k.mode} channel named ${k.channel}`, section: "keys", index: i });
     }
-    const id = `${k.mode},${k.mode === "DMR" && k.alg !== "AES256" ? 0 : k.keyId},${k.channel}`;
-    if (keyed.has(id)) p.push({ text: `${what}: a second ${k.mode} key${k.mode === "NXDN" || k.alg === "AES256" ? ` ID ${k.keyId}` : ""} for ${k.channel || "every channel"}`, section: "keys", index: i });
+    const id = `${k.mode},${k.mode === "DMR" && k.alg !== "AES256" ? 0 : k.keyId},${k.ref !== undefined ? `#${k.ref}` : k.channel}`;
+    if (keyed.has(id)) p.push({ text: `${what}: a second ${k.mode} key${k.mode === "NXDN" || k.alg === "AES256" ? ` ID ${k.keyId}` : ""} for ${forWhom}`, section: "keys", index: i });
     keyed.add(id);
   });
   return p;
@@ -277,7 +282,9 @@ function P25Cells({ row, set }: CellsProps<P25Talkgroup, undefined>) {
   );
 }
 
-function KeyCells({ row: k, set }: CellsProps<PrivacyKey, undefined>) {
+function KeyCells({ row: k, set, ctx: channels }: CellsProps<PrivacyKey, Channel[]>) {
+  // A key bound to one channel shows its name; typing another unbinds it
+  const name = k.ref === undefined ? k.channel : (channels.find((c) => c.uid === k.ref)?.name ?? "");
   return (
     <>
       <Cell>
@@ -343,7 +350,7 @@ function KeyCells({ row: k, set }: CellsProps<PrivacyKey, undefined>) {
         )}
       </Cell>
       <Cell>
-        <input value={k.channel} aria-label="channel" list="c62-key-channels" onChange={(e) => set({ channel: e.target.value })} placeholder="every channel" className={FIELD} />
+        <input value={name} aria-label="channel" list="c62-key-channels" onChange={(e) => set({ channel: e.target.value, ref: undefined })} placeholder="every channel" className={FIELD} />
       </Cell>
     </>
   );
@@ -801,9 +808,10 @@ export default function C62ListEditor({
             onRows={(rows) => set("keys", rows)}
             columns={[{ label: "mode", className: "w-48" }, { label: "key ID", className: "w-24" }, { label: "key" }, { label: "channel" }]}
             Cells={KeyCells}
+            ctx={list.channels}
             make={(): PrivacyKey => ({ mode: "NXDN", keyId: 1, key: 0, channel: "" })}
             addLabel="add"
-            searchText={(k) => `${k.mode} ${k.alg ?? ""} ${k.keyId} ${k.channel}`}
+            searchText={(k) => `${k.mode} ${k.alg ?? ""} ${k.keyId} ${k.ref === undefined ? k.channel : (list.channels.find((c) => c.uid === k.ref)?.name ?? "")}`}
             empty="no keys: scrambled calls stay silent or garbled."
             minWidth="min-w-[40rem]"
             jump={jump}
